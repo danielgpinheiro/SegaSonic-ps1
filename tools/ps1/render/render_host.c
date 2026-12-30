@@ -2,7 +2,7 @@
  *    render_host.c: the PS1's renderer beside the game's own picture, on the host (segasonic_ps1_headless --ps1-render)
  *
  *    license:BSD-3-Clause
- *    --ps1-render DATA OUT [EVERY]: DATA is build/ps1pack. Each frame is drawn both ways; OUT gets 32 numbers a frame (render.py names
+ *    --ps1-render DATA OUT [EVERY]: DATA is build/ps1pack. Each frame is drawn both ways; OUT gets 33 numbers a frame (render.py names
  *    them). --ps1-render-hashes PATH: a line every 32 frames: the frame, its picture's hash as the console's test build makes it,
  *    whether the display is on. --ps1-render-stream BLOCKS FIELDS: with room for so many blocks of sprites, read with so many fields of
  *    delay each time. --ps1-render-missing PATH: what the sets lack, a line each: the set, what it is, its number. --ps1-render-uses
@@ -206,7 +206,7 @@ static void on_shown(void)
 	const struct render_counts before = render_counts;
 	const struct render_made *made;
 	struct gpu_cost cost;
-	uint32_t row[32] = { 0 }, uploaded = 0;
+	uint32_t row[33] = { 0 }, uploaded = 0;
 	int width;
 	const uint32_t *pixels;
 
@@ -263,6 +263,7 @@ static void on_shown(void)
 	row[25] = render_counts.indirect + render_counts.from_ram + render_counts.shadows + render_counts.outside;
 	row[26] = render_counts.plane_flipped - before.plane_flipped;
 	row[27] = render_counts.shifted_8bpp - before.shifted_8bpp;
+	row[32] = render_counts.strays - before.strays;
 	row[28] = render_counts.palette_clash - before.palette_clash + render_counts.blend_clash - before.blend_clash;
 	row[29] = video_state.mixer.blending.on ? video_state.mixer.blending.factor + 1u : 0u;
 	row[30] = cost.blended;

@@ -24,7 +24,7 @@ TOOL = ROOT / "build/bin/segasonic_ps1_headless"
 OUT = ROOT / "build/ps1render"
 SCRIPTS = ROOT / "build/ps1test/scripts"
 FIELDS = """frame set apart far sum ticks pixels packets words longest rects quads wrong uploaded uploads late missing tiles_missing loaded
-unpacked evicted full cache_full flipped wide unknown plane_flipped shifted_8bpp clash blend blended mode""".split()
+unpacked evicted full cache_full flipped wide unknown plane_flipped shifted_8bpp clash blend blended mode strays""".split()
 AT = {name: index for index, name in enumerate(FIELDS)}
 FIELD_TICKS = 2 * 564480
 SCREEN = 320 * 224
@@ -88,7 +88,7 @@ def line(title, rows):
     def percent(name, at, by=1.0):
         return np.percentile(column(name), at) / by
 
-    odd = {name: int(column(name).sum()) for name in ("wrong", "late", "missing", "tiles_missing", "cache_full", "flipped", "wide", "plane_flipped", "shifted_8bpp", "clash")}
+    odd = {name: int(column(name).sum()) for name in ("wrong", "late", "missing", "tiles_missing", "cache_full", "flipped", "wide", "plane_flipped", "shifted_8bpp", "clash", "strays")}
     odd |= {name: int(column(name).max()) for name in ("full", "unknown")}
     apart = column("apart") / SCREEN * 100
     print(f"{title:14} {len(rows):7} | same {100 * (apart == 0).mean():5.1f} % | apart {np.median(apart):5.2f} {np.percentile(apart, 95):6.2f} {apart.max():6.2f} "
@@ -130,7 +130,7 @@ def also(names):
 
 # never: a sprite or a tile the set lacks, a full table, a command the GPU would take wrong. In % of the screen: what is far apart
 # (docs/ps1/RENDER_DIFFS.md), over the frames of a script; of a field: the GPU's time
-NEVER = "late missing tiles_missing full cache_full wrong wide unknown plane_flipped shifted_8bpp clash".split()
+NEVER = "late missing tiles_missing full cache_full wrong wide unknown plane_flipped shifted_8bpp clash strays".split()
 FAR_MEDIAN, FAR_MOST_95, GPU_MOST = 0.5, 3.0, 80.0
 
 

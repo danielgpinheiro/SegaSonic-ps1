@@ -259,6 +259,41 @@ bool upload_add(const void *from, uint32_t x, uint32_t y, uint32_t w, uint32_t h
 
 /* ---- quads ---- */
 
+/* The texel a quad from 'from' to 'to' shows at pixel 'at' of its length, its corners' being 'u0' and 'u1': the GPU counts from the first
+   corner in the upper of its two triangles and from the last one in the lower (tools/ps1/render/gpu_model.c) */
+struct quad_texels
+{
+	int first, last, step;
+};
+
+static struct quad_texels quad_texels(int length, int u0, int u1)
+{
+	const int step = (u1 - u0) * 4096 / length;
+
+	return (struct quad_texels){ u0 * 4096 + 2048, u1 * 4096 + 2048 - length * step, step };
+}
+
+/* every texel from pixel 'from' to 'to' of it, both in it, is one of 'low' to 'high' */
+static bool quad_inside(const struct quad_texels *of, int from, int to, int low, int high)
+{
+	const int least = of->first < of->last ? of->first : of->last, most = of->first < of->last ? of->last : of->first;
+	const int one = from * of->step, other = to * of->step;
+
+	return least + (one < other ? one : other) >= low * 4096 && most + (one < other ? other : one) < (high + 1) * 4096;
+}
+
+#ifndef __mips__
+static void quad_strays(int from, int to, int u0, int u1, int first, int end, int low, int high)
+{
+	const struct quad_texels of = quad_texels(to - from, u0, u1 > 255 ? 255 : u1 < 0 ? 0 : u1);
+
+	for (int at = first; at < end; at++)
+		render_counts.strays += !quad_inside(&of, at - from, at - from, low, high);
+}
+#else
+#define quad_strays(...) ((void)0)
+#endif
+
 void quad_add(struct strand *strand, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t page, uint32_t palette,
 	uint32_t blend)
 {
@@ -979,9 +1014,14 @@ static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int
 
 static uint32_t zoom_side(uint32_t from, int pixels, uint32_t step)
 {
-	const uint32_t end = (from >> 20 & 15u) + (((uint32_t)pixels * step + 0x80000u) >> 20);
+	const uint32_t first = from >> 20 & 15u;
+	uint32_t end = first + (((uint32_t)pixels * step + 0x80000u) >> 20);
 
-	return end > 16u ? 16u : end;
+	end = end > 16u ? 16u : end;
+	/* (the last pixel must not get to the texel after the cell's: much larger than its source, it would) */
+	if (end == 16u && (int)(first * 4096u) + 2048 + (pixels - 1) * ((int)(end - first) * 4096 / pixels) >= 16 * 4096)
+		end--;
+	return end;
 }
 
 static void plane_zoomed(struct plane_draw *draw, bool whole, const struct region *part, uint32_t x_start, uint32_t x_step, uint32_t y_start, uint32_t y_step)
@@ -1092,6 +1132,8 @@ static void plane_zoomed(struct plane_draw *draw, bool whole, const struct regio
 				to[7] = ZOOM_X(next) | (uint32_t)y_end << 16;
 				to[8] = u1 | bottom;
 			}
+			quad_strays((int)ZOOM_X(one), (int)ZOOM_X(next), (int)ZOOM_U0(one), (int)ZOOM_U1(one), (int)ZOOM_X(one), (int)ZOOM_X(next), 0, 15);
+			quad_strays(y, y_end, (int)v0, (int)v1, y, y_end, 0, 15);
 			one = next;
 		}
 		if (use.marks)
@@ -1853,6 +1895,7 @@ static void side_find(uint32_t at, uint32_t size, uint32_t screen, uint32_t sour
 {
 	/* (a pixel further is 'texels' and 'rest' / (2 * screen) texels further: a division is what costs here) */
 	const int whole = 2 * (int)screen, texels = (int)(source / screen), rest = 2 * (int)(source % screen);
+	struct quad_texels shown;
 	int best, off, room, texel;
 
 	side->first = scaled(at, screen, source);
@@ -1898,8 +1941,6 @@ static void side_find(uint32_t at, uint32_t size, uint32_t screen, uint32_t sour
 			texel++;
 		}
 	}
-	if (best >= room)
-		side->end--;
 	if (mirror)
 	{
 		const struct side one = *side;
@@ -1910,6 +1951,19 @@ static void side_find(uint32_t at, uint32_t size, uint32_t screen, uint32_t sour
 		side->to = (int)screen - one.from;
 		side->u_from = one.u_to > 255 ? 255 : one.u_to;
 		side->u_to = one.u_from;
+	}
+	if (side->first >= side->end)
+		return;
+	/* (nothing of what lies beside the part in VRAM may show: when the closest does that, or its corner is not a texel of the page,
+	   the quad is the part alone, from its first texel to its last. That is half a texel off at most at its ends) */
+	shown = quad_texels(side->to > side->from ? side->to - side->from : 1, side->u_from, side->u_to);
+	if (side->to <= side->from || side->u_to < 0 || side->u_to > 255
+		|| !quad_inside(&shown, side->first - side->from, side->end - 1 - side->from, u, u + (int)size - 1))
+	{
+		side->from = side->first;
+		side->to = side->end;
+		side->u_from = mirror ? u + (int)size - 1 : u;
+		side->u_to = mirror ? u : u + (int)size - 1;
 	}
 }
 
@@ -1950,6 +2004,8 @@ static void sprite_scaled(struct strand *strand, const struct sprite *sprite, co
 	area.y1 = (int16_t)(down.end < clip->y1 ? down.end : clip->y1);
 	if (area.x0 >= area.x1 || area.y0 >= area.y1 || !packet_room(16u))
 		return;
+	quad_strays(sprite->x + across.from, sprite->x + across.to, across.u_from, across.u_to, area.x0, area.x1, u, u + (int)w - 1);
+	quad_strays(sprite->y + down.from, sprite->y + down.to, down.u_from, down.u_to, area.y0, area.y1, v, v + (int)h - 1);
 	area_set(strand, &area, picture_y);
 	quad_add(strand, sprite->x + across.from, sprite->y + down.from, sprite->x + across.to, sprite->y + down.to, across.u_from, down.u_from, across.u_to,
 		down.u_to, page, palette, blend);
