@@ -28,9 +28,10 @@ void *fast_stack_left;
 static struct sprite_frame frames[FRAMES];
 static uint16_t chain[CHAINS], newest, oldest, free_frame;
 static uint16_t cells[PAGES][16];    /* by page and row: the cells that are free, a bit a column */
+static uint16_t free_cells[PAGES];    /* how many they are */
 static struct { uint8_t w, h; } full[PAGES];    /* a piece of this size had no room in the page, and nothing was freed there since; w 0: none */
 static uint16_t taken[PAGES][16];    /* and those that are not the sprites' */
-static uint32_t now, unpacked;
+static uint32_t now, unpacked, put_off;    /* put_off: what this picture left for the next one */
 static uint32_t last_index[STORE_CHARACTERS], last_key[STORE_CHARACTERS];    /* a character's frame drawn last */
 static const uint8_t *file_all;
 static uint8_t *unpack_room;
@@ -50,7 +51,7 @@ static void cells_mark(uint32_t page, uint32_t column, uint32_t row, uint32_t w,
 
 	if (give_back)
 		full[page].w = 0;
-
+	free_cells[page] = (uint16_t)(give_back ? free_cells[page] + w * h : free_cells[page] - w * h);
 	for (; h--; row++)
 		cells[page][row] = (uint16_t)(give_back ? cells[page][row] | bits : cells[page][row] & ~bits);
 }
@@ -101,6 +102,7 @@ void sprites_power_on(void)
 {
 	memset(cells, 0, sizeof cells);
 	memset(full, 0, sizeof full);
+	memset(free_cells, 0, sizeof free_cells);
 	memset(taken, 0xFF, sizeof taken);
 	for (uint32_t i = 0; i < CHAINS; i++)
 		chain[i] = NONE;
@@ -118,6 +120,7 @@ void sprites_frame_start(uint32_t frame)
 {
 	now = frame;
 	unpacked = 0;
+	put_off = 0;
 	store_frame(frame, render_route(), render_characters());
 }
 
@@ -145,6 +148,8 @@ void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take
 			if (!take)
 			{
 				/* (it may have been the sprites' all the time) */
+				if (taken[page][row & 15u] & ~cells[page][row & 15u] & bit)
+					free_cells[page]++;
 				cells[page][row & 15u] |= taken[page][row & 15u] & bit;
 				full[page].w = 0;
 				taken[page][row & 15u] &= (uint16_t)~bit;
@@ -166,6 +171,8 @@ void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take
 							break;
 						}
 					}
+			if (cells[page][row & 15u] & bit)
+				free_cells[page]--;
 			cells[page][row & 15u] &= (uint16_t)~bit;
 		}
 }
@@ -178,7 +185,7 @@ static bool slot_find(uint32_t page, uint32_t w, uint32_t h, struct sprite_piece
 	const uint32_t columns = (w + 3u) / 4u, lines = (h + 15u) / 16u;
 	const uint32_t columns_first = (w + 4u) / 4u, lines_first = (h + 16u) / 16u;
 
-	if (columns_first > 16u || lines_first > 16u || (full[page].w && w >= full[page].w && h >= full[page].h))
+	if (free_cells[page] < columns * lines || columns_first > 16u || lines_first > 16u || (full[page].w && w >= full[page].w && h >= full[page].h))
 		return false;
 	for (uint32_t row = 0; row + lines <= 16u; row++)
 	{
@@ -250,7 +257,13 @@ static void sparse_keep(uint32_t index, const struct store_frame *from)
 	sparse_next = (number + 1u) % SPARSE_FRAMES;
 }
 
-static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
+/* What a picture unpacks ahead for the next one ends here: the rest waits for that one, which has it to draw. Some large new frames at
+   once (16 KB each) are so in two fields, neither longer than a field. But not more than PUT_OFF_BYTES: that one has new ones of its own,
+   and no more room to unpack in than this. The escape's (stage 11) fill it alone */
+#define SOON_BYTES     12288u
+#define PUT_OFF_BYTES  20480u
+
+static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags, bool soon)
 {
 	const uint32_t bits8 = flags & SPRITE_BITS8, piece_width = bits8 ? PIECE_HALVES * 2u : PIECE_HALVES * 4u;
 	const struct store_frame *from = NULL;
@@ -274,6 +287,11 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	size = (stride * h + 3u) & ~3u;
 	if (unpacked + size > unpack_bytes)
 		return NULL;
+	if (soon && unpacked >= SOON_BYTES && put_off + size <= PUT_OFF_BYTES && render_set() != 17u)
+	{
+		put_off += size;
+		return NULL;
+	}
 	if (free_frame == NONE)
 	{
 		if (frames[oldest].used >= now)
@@ -371,17 +389,18 @@ static const struct sprite_frame *shown(uint32_t index)
 }
 
 /* (rare, and it may go to the disc: not on the fast stack) */
-static struct { uint32_t address, flags; const struct sprite_frame *made; } wanted;
+static struct { uint32_t address, flags; bool soon; const struct sprite_frame *made; } wanted;
 
 static void load_wanted(void)
 {
-	wanted.made = frame_load(wanted.address, wanted.flags);
+	wanted.made = frame_load(wanted.address, wanted.flags, wanted.soon);
 }
 
 static __attribute__((noinline)) const struct sprite_frame *frame_missing(uint32_t address, uint32_t flags, bool soon)
 {
 	wanted.address = address;
 	wanted.flags = flags;
+	wanted.soon = soon;
 	fast_stack_leave(load_wanted);
 	if (!wanted.made && !soon)
 	{

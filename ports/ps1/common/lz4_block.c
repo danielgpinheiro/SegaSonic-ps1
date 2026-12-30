@@ -1,5 +1,5 @@
 /*
- *    lz4_block.c: lz4_block.h, in C (the tools' tests; the console's is in assembly)
+ *    lz4_block.c: lz4_block.h, in C: the host's, and what lz4_block.S is checked against (tools/ps1/sim/check_unpack.py)
  *
  *    license:BSD-3-Clause
  */

@@ -381,4 +381,14 @@ uint32_t ps1::gpuPictureHash(uint32_t picture, uint32_t *keep) {
     psyqo::Hardware::GPU::Ctrl = 0x04000000;
     return hash;
 }
+#ifdef PS1_TEST
+namespace ps1 {
+uint32_t g_missing, g_missingFirst;    /* the last one, its highest bit for a sprite; the first one's frame */
+}
+extern "C" void render_missing(bool sprite, uint32_t which) {
+    if (!ps1::g_missing) ps1::g_missingFirst = static_cast<uint32_t>(game_frames());
+    ps1::g_missing = which | (sprite ? 0x80000000u : 0);
+}
+#else
 extern "C" void render_missing(bool, uint32_t) {}
+#endif

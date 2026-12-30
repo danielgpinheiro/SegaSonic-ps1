@@ -38,6 +38,9 @@ volatile uint32_t ps1_test_paced = 0x50414345u;
 volatile uint32_t ps1_test_pause = 0xFFFFFFFEu;
 }
 
+namespace ps1 {
+extern uint32_t g_missing, g_missingFirst;    /* gpu.cpp */
+}
 static bool s_playing;
 static uint16_t s_from;
 static uint32_t s_disc;    /* the lines the disc had taken before the frame */
@@ -128,6 +131,9 @@ static void over() {
     ps1_test.sound_longest = g_soundTime.longest;
     ps1_test.done = 1;
     ramsyscall_printf("SEGA TEST done, %u frames\n", static_cast<unsigned>(ps1_test.frames));
+    if (ps1::g_missing)
+        ramsyscall_printf("SEGA TEST the last %s missing: %07x, the first in frame %u\n", ps1::g_missing >> 31 ? "sprite" : "tile",
+                          static_cast<unsigned>(ps1::g_missing & 0x7FFFFFFFu), static_cast<unsigned>(ps1::g_missingFirst));
     if (sound_counts.missing)
         ramsyscall_printf("SEGA TEST the last note missing: %05x, %u batches after the set changed\n", static_cast<unsigned>(sound_counts.missing_what),
                           static_cast<unsigned>(sound_counts.missing_after));

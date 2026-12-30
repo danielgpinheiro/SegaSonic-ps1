@@ -7,7 +7,11 @@ disc while the game goes on.
 
 - **In VRAM** (`ports/ps1/render/sprites.c`): the unpacked frames, in rectangles of 16 x 16 pixel cells. When there is no room the ones
   drawn the longest ago go; never one drawn in this frame. A sprite list is known a frame before it shows, so a new frame is
-  unpacked then.
+  unpacked then, up to 12 KB of them (`SOON_BYTES`); up to 20 KB more (`PUT_OFF_BYTES`) wait for the picture that shows them, and what is over that is
+  unpacked early after all. The ending's set puts nothing off. Several large ones at once are so
+  in two fields, neither longer than a field.
+- **Unpacking** is assembly (`ports/ps1/common/lz4_block.S`): 7.2 cycles a byte, 12.3 in C. `tools/ps1/sim/check_unpack.py` compares the two on
+  every packed frame.
 - **In RAM** (`ports/ps1/render/store.c`): the packed frames, in blocks of 5 sectors. About 57 blocks fit beside a stage. The set's index
   says of each block where on the stage's route it is wanted (by 2,048 steps of `scroll_position`) and whose it is.
 - **What is read, in this order**: what was asked for and is not there; the stage's own frames for this stretch of the route, the
@@ -21,13 +25,13 @@ disc while the game goes on.
 - **The disc** (`ports/ps1/platform/cd.cpp`): a read goes to several places at once, and is looked at once a frame. Its errors are
   tried again as for any other read.
 
-`tools/ps1/pack/layout.py` makes the files from where the 98 arcade and the 45 home scripts showed each frame (`uses.txt`: numbers only;
+`tools/ps1/pack/layout.py` makes the files from where the 98 arcade and the home scripts showed each frame (`uses.txt`: numbers only;
 `render.py --also` renews it).
 
 ## Measured
 
 The host can make a disc's delays up (`render.py --stream BLOCKS FIELDS`: room, and fields a read takes before its sectors come). Late:
-sprites not there in a frame that shows them, over the 45 scripts (394,045 frames).
+sprites not there in a frame that shows them, over the 45 scripts there were in phase 5 (394,045 frames; whole stages are in `TESTING.md`).
 
 | a read's wait | one player and the demos | two and three players |
 |---|---|---|

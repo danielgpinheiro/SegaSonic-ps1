@@ -33,6 +33,7 @@ def compile_all(sources, name="game", flags=("-Os",), out=OUT, base=FLAGS, inclu
     folder = out / name
     folder.mkdir(parents=True, exist_ok=True)
     stamp = folder / "flags"
+    flags = (*flags, f"-ffile-prefix-map={ROOT}/=")    # (__FILE__ in an assertion: the same program from any folder)
     said = " ".join([*base, *includes, *flags])
     same = stamp.exists() and stamp.read_text() == said
 
@@ -90,7 +91,7 @@ def logic(flags=("-Os",), name="game"):
 def drawing():
     """The logic with the renderer (ports/ps1/render), to measure its lists' cost."""
     objects = compile_all([*GAME, *RUNTIME, *TESTS, LIBC, SIM / "sim_libc.c", SIM / "logic.c"], "drawing", ("-Os", "-DSEGASONIC_VIDEO_PACKED", "-DSIM_DRAW"))
-    objects += compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.c"], "drawing-render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"))
+    objects += compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.S"], "drawing-render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"))
     return link([start(), *objects], OUT / "drawing.elf")
 
 

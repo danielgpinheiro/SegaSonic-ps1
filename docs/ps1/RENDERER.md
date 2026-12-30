@@ -31,8 +31,8 @@ The GPU, by the model's estimate: 18 to 46 % of a field at the median, 71 % at m
 
 ## How it works
 
-The same C runs on the host and on the PS1 (`ports/ps1/render`), so the host can compare every frame. Only the innermost loop is
-assembly on the PS1 (`cells.S`, with `cells.c` for the host).
+The same C runs on the host and on the PS1 (`ports/ps1/render`), so the host can compare every frame. The innermost loop and the
+unpacking are assembly on the PS1 (`cells.S` and `lz4_block.S`, with `cells.c` and `lz4_block.c` for the host).
 
 - **Order.** The mixer's priorities give the layers' order. Each layer has two strands of packets, itself and the sprites right over
   it, joined from the bottom up. There is no ordering table.
