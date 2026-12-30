@@ -1759,6 +1759,9 @@ static void side_find(uint32_t at, uint32_t size, uint32_t screen, uint32_t sour
 
 	side->first = scaled(at, screen, source);
 	side->end = scaled(at + size, screen, source);
+	/* (when every texel to begin at is before the page: a mirrored sprite much smaller than its source, at the page's edge) */
+	side->from = side->first;
+	side->u_from = 0;
 	best = 1 << 30;
 	for (int more = 0; more <= SIDE_MORE && best > (int)screen / 16; more++)
 	{
