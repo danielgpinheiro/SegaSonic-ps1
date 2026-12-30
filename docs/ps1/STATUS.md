@@ -9,9 +9,11 @@
 
 **Phase 3 done 2026-12-30: Gate 3 passed** (`docs/ps1/PROGRAM.md`). `make test-ps1`, `make test-duck`.
 
-**Phase 4 done 2026-12-30: Gate 4 passed for the drawing** (`docs/ps1/RENDERER.md`, `docs/ps1/RENDER_DIFFS.md`). `make test-render`. On the
-2 MB console sprites are missing where a set's file is larger than the memory left.
-Next: phase 5, sprite streaming, branch `phase-5`. Open for the user: the mixing by halves (`RENDER_DIFFS.md`).
+**Phase 4 done 2026-12-30: Gate 4 passed for the drawing** (`docs/ps1/RENDERER.md`, `docs/ps1/RENDER_DIFFS.md`). `make test-render`.
+
+**Phase 5 done 2026-12-30: Gate 5 passed in the emulator** (`docs/ps1/STREAMING.md`). `make test-disc`. No sprite missing or late with one
+player; two and three measured.
+Next: phase 6, the vertical slice, branch `phase-6`. Open for the user: the mixing by halves (`RENDER_DIFFS.md`).
 
 - Mode (user, 2026-12-29): fully autonomous through the phases; ask only what cannot be decided here. Rule 8 of `PLAN.md`
   still holds: no pushes unless asked.
@@ -25,6 +27,8 @@ Decisions made here:
 
 | Decision | Why |
 |---|---|
+| Packed sprites in blocks of 5 sectors, by route and by character | a read is short, and one player's always fit |
+| A character's last frame stays while the next one is read | better than nobody there; counted as late |
 | Repo `ports/SegaSonic-ps1`, cloned from the local PC clone; `upstream` cannot be pushed to | nobody is contacted without approval |
 | psyqo, base layer from Sonic Rush | newest, 60 Hz, tested on the retail BIOS |
 | Port documents in `docs/ps1/` | upstream owns `docs/` |

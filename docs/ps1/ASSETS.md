@@ -56,11 +56,12 @@ nothing is over its room
 
 - **RAM.** The plan had no line for data every stage needs: it is 213 KB, and takes most of the plan's 260 KB reserve. With the stages'
   and scenes' code out of the resident part, about 700 KB should stay for sprites; phase 3's link measures it.
-- **Sprites stream** in stages 03, 08, 09 and 10: all that any test showed there, together, is over 700 KB packed.
+- **Sprites stream** in most stages since phase 5 (`STREAMING.md`), which changed their files: the table above is phase 2's; the
+  sizes now are in `build/ps1pack/sizes.txt`, the format in `tools/ps1/pack/layout.py`.
 - **Tiles.** Desert Dodge (0A) needs 278 KB, over the plan's 200. It fits with the VRAM's reserve and the palettes' 32 KB saved
   in phase 0, leaving 14 KB; phase 4 decides between that and loading by area.
 - **Sounds kept at a lower rate** so that stages 03, 08, 09, 0A and 10 fit: 8 samples of 134, chosen by the noise it adds, which stays
   under 1 % of each one's energy. To be listened to by the user.
 - **Not in the lists.** The sprites and fixed-layer tiles of a stage come from the tests, so a player may meet one no test met.
-  `SPR_ALL.BIN` has every frame; the renderer must load from it, slower, and count it. The same is needed for tiles.
+  Sprites: done in phase 5 (`STREAMING.md`: more in each set, and `SPR_ALL.BIN` for the rest). The same is needed for tiles.
 - A sound asked for in 6 stages or more is in all of them, for the same reason.
