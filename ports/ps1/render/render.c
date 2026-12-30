@@ -281,11 +281,27 @@ void quad_add(struct strand *strand, int x0, int y0, int x1, int y1, int u0, int
 		y0 = part;
 		v0 = v1 = 0;
 	}
+	/* (a corner's texel is a byte: a piece that ends at the page's edge has its last column or line apart, or it would be
+	   drawn one texel narrower) */
 	if (u1 > 255)
-		u1 = 255;
+	{
+		const int part = x0 + (x1 - x0) * (255 - u0) / (u1 - u0);
+
+		if (part > x0)
+			quad_add(strand, x0, y0, part, y1, u0, v0, 255, v1, page, palette, blend);
+		x0 = part;
+		u0 = u1 = 255;
+	}
 	if (v1 > 255)
-		v1 = 255;
-	if (!packet_room(10u))
+	{
+		const int part = y0 + (y1 - y0) * (255 - v0) / (v1 - v0);
+
+		if (part > y0)
+			quad_add(strand, x0, y0, x1, part, u0, v0, u1, 255, page, palette, blend);
+		y0 = part;
+		v0 = v1 = 255;
+	}
+	if (x0 >= x1 || y0 >= y1 || !packet_room(10u))
 		return;
 	to = packet_add(strand, 9u);
 	to[0] = GP0_QUAD | blend;

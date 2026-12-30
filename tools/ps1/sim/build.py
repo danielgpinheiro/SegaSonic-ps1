@@ -13,7 +13,7 @@ PREFIX = "mipsel-none-elf-"
 MIPSIM = ROOT / "build" / "bin" / "mipsim"
 FLAGS = ["-std=gnu11", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-mno-abicalls", "-fno-pic", "-G0", "-ffreestanding", "-fbuiltin",
          "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing", "-fno-stack-protector", "-w",
-         "-DSEGASONIC_CONSOLE", "-DSEGASONIC_PS1", '-DSEGASONIC_VERSION="PS1"']
+         "-DSEGASONIC_CONSOLE", "-DSEGASONIC_PS1", '-DSEGASONIC_VERSION="2.0.0"']
 INCLUDES = ["tools/ps1/audit/include", "tools/ps1/sim", "runtime/include", "runtime/src", "src", "src/sound", "console", "ports/ps1/test"]
 GAME = sorted(path for folder in ("src", "console") for path in (ROOT / folder).rglob("*.c"))
 
