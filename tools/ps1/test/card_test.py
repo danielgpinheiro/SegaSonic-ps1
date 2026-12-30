@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "build/ps1/run/card"
 FILE = b"BASLUS-00000SEGASONIC"[:20]
 COPIES, HEAD = (4, 36), "<4sHHI16xI"
+FEEL, DEAD_ZONE = 12, 32 + 0x180 + 64 + 8    # in a copy: card.cpp's Copy::feel and Kept::stick_dead_zone
 
 
 def summed(frame):
@@ -58,6 +59,16 @@ def damaged(card, which):
     card = bytearray(card)
     for n in {"new": order[1:], "old": order[:1], "both": order}[which]:
         card[block * 8192 + COPIES[n] * 128 + 32] ^= 1
+    return bytes(card)
+
+
+def with_stick(card, feel, dead_zone):
+    """the first copy as a program with that Copy::feel and DEAD ZONE wrote it"""
+    card, at = bytearray(card), saved(card)[0] * 8192 + COPIES[0] * 128
+    size = struct.unpack_from(HEAD, card, at)[2]
+    struct.pack_into("<I", card, at + FEEL, feel)
+    struct.pack_into("<h", card, at + DEAD_ZONE, dead_zone)
+    struct.pack_into("<I", card, at + 28, zlib.crc32(bytes(card[at:at + 28] + card[at + 32:at + 32 + size])))
     return bytes(card)
 
 
@@ -132,6 +143,16 @@ def cases(on):
         if not copies[0] or copies[0][0] != 1 or copies[1]:
             return f"copies {[copy and copy[0] for copy in copies]}"
 
+    def stick(name, feel, dead_zone, then):
+        """a save's DEAD ZONE, read and written again: the PC's 15 % of an older program becomes the DualShock's, a chosen one stays"""
+        def one():
+            after = play(on, name, with_stick(first(), feel, dead_zone), OPTIONS)
+            at = saved(after)[0] * 8192 + COPIES[1] * 128
+            now = struct.unpack_from("<I", after, at + FEEL)[0], struct.unpack_from("<h", after, at + DEAD_ZONE)[0]
+            if not all(saved(after)[1]) or now != (1, then):
+                return f"feel and dead zone {now}, not {(1, then)}"
+        return one
+
     def pulled():
         # out before OPTIONS and in again before RETRY
         copies = saved(play(on, "pulled", first(), OPTIONS + ["2060:Down", "2100:Cross"], moved=(1600, 2030)))[1]
@@ -152,7 +173,8 @@ def cases(on):
 
     moving = {"pulled": pulled, "other-no": lambda: other("other-no", NO), "other-yes": lambda: other("other-yes", YES)} if on == "redux" else {}
     return {"create": create, "empty-no": refused("empty-no", empty), "none": none, "full": refused("full", formatted(15), YES), "bare": refused("bare", bytes(131072), YES),
-            "kept": kept, "idle": idle, "one-damaged": one_damaged, "both-damaged-no": lambda: refused("both-damaged-no", damaged(first(), "new"))(), "renewed": renewed, **moving}
+            "kept": kept, "idle": idle, "one-damaged": one_damaged, "both-damaged-no": lambda: refused("both-damaged-no", damaged(first(), "new"))(), "renewed": renewed,
+            "stick-old": stick("stick-old", 0, 15, 30), "stick-old-chosen": stick("stick-old-chosen", 0, 20, 20), "stick-chosen": stick("stick-chosen", 1, 15, 15), **moving}
 
 
 def main():

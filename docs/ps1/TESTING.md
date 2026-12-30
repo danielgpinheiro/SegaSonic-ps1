@@ -42,6 +42,11 @@ without the LAN library. It plays text scripts through upstream's own script rea
 (`segasonic_ps1_headless`) plays the same scripts as binary files, so a mistake in the configuration, in the binary
 format or in its player shows as a difference. Never write the reference from the PS1 configuration.
 
+Its pictures were written again on 2026-12-30. Until then our host made Eggman's English lines a second time (`console_prepare_sprites`), so
+the reference had the fault the console had, and no check could see it. Upstream's own build of `b11d694`, nothing of ours in it, settled
+it: its pictures are ours of now in 102 of the 104 scripts it plays to their end, and were the old reference's in 45. The other two show OPTIONS > TRACKBALL,
+whose DEAD ZONE is 30 % on the PS1 at first: the reference is played with that one setting. State and sound stayed as they were.
+
 **The compact state hash** (`ports/ps1/test/state_compact.c`) is what the console can compute. It takes 773 kinds of
 number by value, and pointers to objects by the object's number. It leaves out 14 raw structures whose layout holds
 pointers, among them the part of an object that differs by its kind. What those do shows in positions a few frames later;

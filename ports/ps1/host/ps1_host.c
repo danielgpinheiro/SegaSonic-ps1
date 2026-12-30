@@ -125,6 +125,9 @@ static void write_graphics(void)
 void ps1_host_start(void)
 {
 	/* (the English lines are in the sprites already: console_run_start) */
+#ifndef SEGASONIC_PS1
+	console_window_settings.stick_dead_zone = 30;    /* (the reference shows OPTIONS > TRACKBALL as the PS1 has it: DEAD_ZONE_AT_FIRST) */
+#endif
 	if (graphics_path)
 		write_graphics();
 #ifdef SEGASONIC_PS1
