@@ -148,7 +148,8 @@ def main():
     mine.mkdir(parents=True)
     given = inputs(asked.events, asked.pad, asked.pads)
     frames = asked.frames or max([int(one.split(":")[0]) for one in given], default=1500) + 300
-    settings = {"Pad1/Type": KINDS[asked.pad], "Pad1/ForceAnalogOnReset": "false", "Pad1/AnalogDeadzone": "0", "Pad1/AnalogSensitivity": "1"}
+    settings = {"Pad1/Type": KINDS[asked.pad], "Pad1/ForceAnalogOnReset": "false", "Pad1/AnalogDPadInDigitalMode": "false",
+                "Pad1/AnalogDeadzone": "0", "Pad1/AnalogSensitivity": "1"}
     if asked.pads == 2:
         settings["Pad2/Type"] = "DigitalController"
     if asked.pads == 3:
