@@ -26,3 +26,6 @@ times, CONTINUES, TRACKBALL, VIBRATION, VOLUME, the title's song, and each playe
 that is pulled out and the one that is swapped are played in PCSX-Redux only.
 
 Not tried: a real card in a real console.
+
+**A save from before 2026-12-30** has 0 in the copy's word at byte 12 (`Copy::feel`), a newer one 1. In such a save a DEAD ZONE of 15 %, the PC's, becomes
+the DualShock's 30 %; any other was chosen and stays. `card_test.py` has the three cases.

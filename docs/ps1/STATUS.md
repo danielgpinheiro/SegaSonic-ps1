@@ -15,6 +15,7 @@
 player; two and three measured.
 
 **Phases 6 to 10: what could be done without a person or a console is reported gate by gate in `docs/ps1/GATES.md`.** Branch `phase-6`.
+The user's first console test (2026-12-30) found five things, all fixed: `GATES.md`, "Your console test". A disc with them awaits the user.
 Open for the user: the mixing by halves (`RENDER_DIFFS.md`), how the controls feel, how it sounds, and everything on a console.
 
 - Mode (user, 2026-12-29): fully autonomous through the phases; ask only what cannot be decided here. Rule 8 of `PLAN.md`
