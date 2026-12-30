@@ -175,6 +175,10 @@ def main():
         for name in ("x", "y", "vx", "vy", "x2", "x3"):
             values[name] = round(values[name] / 65536, 2)
         print(f"{row[0][0]:6d}  " + "  ".join(f"{name} {value}" for name, value in values.items()))
+    ram = next(mine.rglob("ram.bin"), None)
+    if ram:
+        spent, longest, lost, latest = struct.unpack_from("<4I", ram.read_bytes(), next(value for name, value in make.symbols(folder / "segasonic.elf").items() if "g_soundTime" in name) & 0x1FFFFF)
+        print(f"sound: {longest / 4233.6:.2f} ms the longest work, a batch {latest / 4233.6:.2f} ms late at most (one is due each 4.26), the timer lost {lost} times")
     if asked.on == "duckstation":
         print(run.said(mine))
     return code != 0

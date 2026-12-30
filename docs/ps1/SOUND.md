@@ -40,7 +40,12 @@ memory, 209 KB of songs), is read then, once; the picture stays. The song starts
 
 The program's batches run from root counter 2 at a target that moves. Two rules came from a program that stopped for good at about field
 1,087 in PCSX-Redux: the target is never 0xFFFF or 0 (`target()`), and once a field `soundWatch()` starts the timer again if no batch has run
-since the last (`g_soundTime.lost` counts them).
+since the last (`g_soundTime.lost` counts them). An interrupt is lost now and then all the same (once in 9,000 fields): the SDK's way of
+acknowledging others can drop one. The music then waits 16 ms at most, in a load too, as the counter comes round to its target.
+
+**During loads** the program goes on from the timer: over a play with the title, a stage, game over and the demos, no batch was more than
+0.09 ms late (`tools/ps1/exe/play.py` says it at its end; PCSX-Redux). Only while a set is written to the chip is it held. **Fades** are the sound
+program's own, by levels: they are among the events that are compared.
 
 ## Checks
 
@@ -48,6 +53,7 @@ since the last (`g_soundTime.lost` counts them).
 |---|---|---|
 | `tools/ps1/sound/compare.py` | on the host, each note, pitch, level and end the program asks for, against the PC's; and how loud both are in bands | the same events in every script |
 | `tools/ps1/exe/run.py` | the same events from the console's program in an emulator, against the host's | every script it runs; `make test-ps1` |
+| `tools/ps1/sound/songs.py` | each line of SOUND TEST alone for five minutes, against the PC's program: every song the game has (04 to 11) is in one of them | 10 of 10 the same, nothing missing; 7 come round and still play at the end, 3 end where the PC's do |
 | `run.py --pause` | the events after a pause are those of a play without it | the same |
 | `tools/ps1/pack/verify_sounds.c` | every packed sound decoded against the game's | in `make ps1-data` |
 

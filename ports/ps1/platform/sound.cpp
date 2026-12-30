@@ -49,6 +49,7 @@ bool s_timed;
 uint16_t s_pitches[24];                             /* the voices' own, while the game is paused */
 uint16_t s_batch, s_strike;                         /* when the next ones are due */
 bool s_paused;
+uint16_t s_looked;                                  /* the line, when soundWatch last looked or the timer began */
 uint16_t s_volume = kVolume;                        /* the chip's, but in the pause */
 
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
@@ -137,7 +138,8 @@ void target(uint16_t when) { COUNTERS[2].target = static_cast<uint16_t>(when + 1
 bool due(uint16_t when, uint16_t at) { return static_cast<int16_t>(when - at) <= 0; }
 
 void work() {
-    const uint16_t from = now();
+    const uint16_t from = now(), late = static_cast<uint16_t>(from - s_batch);
+    if (late < 0x8000 && late > ps1::g_soundTime.latest) ps1::g_soundTime.latest = late;
     for (;;) {
         const uint16_t at = now();
         if (due(s_batch, at)) {
@@ -178,6 +180,7 @@ void hold() {
 void goOn() {
     if (!s_timed) return;
     s_batch = static_cast<uint16_t>(now() + SOUND_BATCH_COUNTS);
+    s_looked = COUNTERS[1].value;
     target(s_batch);
     psyqo::Hardware::CPU::IReg.access() = ~kTimer;
     psyqo::Hardware::CPU::IMask.access() = psyqo::Hardware::CPU::IMask.access() | kTimer;
@@ -246,9 +249,13 @@ void ps1::soundVolume(int volume) {
     SPU_VOL_MAIN_RIGHT = s_volume;
 }
 
-/* (a field has four batches: none since the last one, and an interrupt was lost) */
+/* (100 lines have one batch at least, 67 lines each: none, and an interrupt was lost. After a frame longer than a field the next one starts
+   at once, so two looks can be nearer; and one may come just after a set changed) */
 void ps1::soundWatch() {
     static uint32_t before;
+    const uint16_t line = COUNTERS[1].value;
+    if (static_cast<uint16_t>(line - s_looked) < 100) return;
+    s_looked = line;
     if (s_timed && !s_paused && sound_counts.batches == before) {
         g_soundTime.lost = g_soundTime.lost + 1;
         goOn();

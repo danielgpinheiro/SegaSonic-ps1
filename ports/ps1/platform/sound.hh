@@ -32,6 +32,7 @@ void soundWatch();
 struct SoundTime {
     uint32_t spent, longest;    /* of the CPU's clock / 8, in the timer's interrupts, and the longest of them */
     uint32_t lost;              /* times the timer stood still and was started again */
+    uint32_t latest;            /* the most a batch was late: a pass of SOUND_BATCH_COUNTS without one would be heard */
 };
 extern volatile SoundTime g_soundTime;
 
