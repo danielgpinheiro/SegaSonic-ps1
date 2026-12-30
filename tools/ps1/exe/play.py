@@ -4,6 +4,8 @@ and says what the game did. Usage: play.py [--on redux] [--pad digital|analog|mo
   a frame is a field from the power on; the menu is there from about 1500 on
   BUTTON  digital: Up Down Left Right Cross Circle Square Start ...; analog also LLeft LRight LUp LDown with a VALUE from 0 to 1;
           mouse: Left Right (its buttons), Pointer (sideways) with a VALUE from 0 to 1, given again in each of the FRAMES
+  --pads N      so many digital pads, the second in port 2, or with 3 all in a multitap in port 1 (DuckStation); a button of the second or third one
+                is written BUTTON@2, BUTTON@3
   --card FILE  a memory card's image in slot 1, which the game may write to
   --moved FIELD ... --  the card is pulled out, put in again... at these (PCSX-Redux)
   --every N  keeps a picture each N fields in build/ps1/run/play (the game's: they stay there)
@@ -27,22 +29,25 @@ ROOT = make.ROOT
 KINDS = {"digital": "DigitalController", "analog": "AnalogController", "mouse": "PlayStationMouse"}
 
 
-def inputs(given, kind):
+def inputs(given, kind, pads=1):
     """DuckStation's, FRAME:PAD:BUTTON:VALUE, by frame"""
     made = []
     for one in given:
         frame, button, *rest = one.split(":")
         frame, many, value = int(frame), int(rest[0]) if rest else 4, rest[1] if len(rest) > 1 else "1"
+        button, _, number = button.partition("@")
+        pad = {"": 1, "1": 1, "2": 3 if pads == 3 else 2, "3": 4}[number]    # (DuckStation's order: 1A, 2A, 1B, 1C...)
         if button.startswith("Pointer"):
-            made += [(frame + at, f"1:{button}:{value}") for at in range(many)]
+            made += [(frame + at, f"{pad}:{button}:{value}") for at in range(many)]
         else:
-            made += [(frame, f"1:{button}:{value}"), (frame + many, f"1:{button}:0")]
+            made += [(frame, f"{pad}:{button}:{value}"), (frame + many, f"{pad}:{button}:0")]
     return [f"{frame}:{what}" for frame, what in sorted(made, key=lambda one: one[0])]
 
 
 NUMBERS = {"cleared": ("cleared_stages", "H"), "system": ("system_mode", "B"), "mode": ("game_mode", "B"), "scroll": ("scroll_position", "H"),
            "health": ("objects[127].health", "b"), "x": ("objects[127].x", "i"), "y": ("objects[127].y", "i"), "vx": ("objects[127].speed_x", "i"),
-           "vy": ("objects[127].speed_y", "i"), "roll": ("trackballs[0]", "I")}
+           "vy": ("objects[127].speed_y", "i"), "roll": ("trackballs[0]", "I"),
+           "health2": ("objects[126].health", "b"), "x2": ("objects[126].x", "i"), "health3": ("objects[125].health", "b"), "x3": ("objects[125].x", "i")}
 
 
 def offsets(folder):
@@ -128,6 +133,7 @@ def main():
     asked.add_argument("--name", default="", help="of the run's folder, for several at once")
     asked.add_argument("--kind", default="release")
     asked.add_argument("--card", type=Path)
+    asked.add_argument("--pads", type=int, choices=(1, 2, 3), default=1)
     asked.add_argument("--moved", type=int, nargs="*", default=[])
     asked.add_argument("events", nargs="*")
     asked = asked.parse_args()
@@ -135,9 +141,13 @@ def main():
     mine = run.RUNS / ("play" if asked.on == "duckstation" else "play-redux" + asked.name)
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
-    given = inputs(asked.events, asked.pad)
+    given = inputs(asked.events, asked.pad, asked.pads)
     frames = asked.frames or max([int(one.split(":")[0]) for one in given], default=1500) + 300
     settings = {"Pad1/Type": KINDS[asked.pad], "Pad1/ForceAnalogOnReset": "true", "Pad1/AnalogDeadzone": "0"}
+    if asked.pads == 2:
+        settings["Pad2/Type"] = "DigitalController"
+    if asked.pads == 3:
+        settings |= {"ControllerPorts/MultitapMode": "Port1Only", "Pad3/Type": "DigitalController", "Pad4/Type": "DigitalController"}
     if asked.card:
         settings |= {"MemoryCards/Card1Type": "Shared", "MemoryCards/Card1Path": asked.card.resolve()}
     more = [part for one in given for part in ("-input", one)]
@@ -162,7 +172,7 @@ def main():
     seen = [[(field, struct.unpack_from("<" + letter, raw)[0]) for field, raw in rows] for rows, (_, letter) in zip(watched, NUMBERS.values())]
     for row in zip(*seen):
         values = {name: value for name, (_, value) in zip(NUMBERS, row)}
-        for name in ("x", "y", "vx", "vy"):
+        for name in ("x", "y", "vx", "vy", "x2", "x3"):
             values[name] = round(values[name] / 65536, 2)
         print(f"{row[0][0]:6d}  " + "  ".join(f"{name} {value}" for name, value in values.items()))
     if asked.on == "duckstation":

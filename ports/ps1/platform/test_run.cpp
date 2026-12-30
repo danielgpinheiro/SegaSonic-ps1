@@ -41,21 +41,28 @@ volatile uint32_t ps1_test_pause = 0xFFFFFFFEu;
 static bool s_playing;
 static uint16_t s_from;
 static uint32_t s_disc;    /* the lines the disc had taken before the frame */
-alignas(4) static uint8_t s_script[10 * 1024];
+static constexpr uint32_t kRoom = 5;    /* sectors */
+alignas(4) static uint8_t s_script[kRoom * 2048];
+static uint32_t s_sectors, s_read, s_shift;    /* of the script, and the ones that were read; ps1_test.lines[frame >> s_shift] */
 
 bool ps1::testOpen() {
     const uint32_t size = cdFileSize(DISC_TEST_SCRIPT);
     if (size == 0) return false;
-    if (size > sizeof s_script) stop(0x7E570001u, size);
-    cdRead(DISC_TEST_SCRIPT, 0, (size + 2047) / 2048, s_script);
+    s_sectors = (size + 2047) / 2048;
+    cdRead(DISC_TEST_SCRIPT, 0, s_sectors < kRoom ? s_sectors : kRoom, s_script);
+    s_read = kRoom;
     if (!input_script_open(s_script, size)) stop(0x7E570002u, size);
     ps1_test.wanted = input_script_frames();
-    if (ps1_test.wanted > sizeof ps1_test.lines) stop(0x7E570003u, ps1_test.wanted);
+    while ((ps1_test.wanted - 1) >> s_shift >= sizeof ps1_test.lines) s_shift++;
+    ps1_test.every = 32;
+    while (ps1_test.wanted > ps1_test.every * 1024) ps1_test.every *= 2;
     ps1_test.magic = 0x52545353u;
     s_playing = true;
     if (ps1_test_paced != 1) gpuWaitForSprites();
     return true;
 }
+
+bool ps1::testPlays() { return s_playing; }
 
 bool ps1::testCompares() { return s_playing && ps1_test_paced != 1; }
 
@@ -66,20 +73,35 @@ extern "C" void sound_log_event(const char *name, const unsigned *values, size_t
     if (++ps1_test.sound_events % 128u == 0 && ps1_test.sound_events / 128u <= 1024) ps1_test.sound_hashes[ps1_test.sound_events / 128u - 1] = hash;
 }
 
-void ps1::testControls() { input_script_frame(); }
+void ps1::testControls() {
+    /* (a long script's next part: its time is the disc's) */
+    constexpr uint32_t gone = (kRoom - 1) * 2048;
+    if (s_read < s_sectors && input_script_next() >= s_script + gone) {
+        const uint32_t more = s_sectors - s_read < kRoom - 1 ? s_sectors - s_read : kRoom - 1;
+        __builtin_memcpy(s_script, s_script + gone, 2048);
+        cdRead(DISC_TEST_SCRIPT, s_read, more, s_script + 2048);
+        input_script_moved(-static_cast<int32_t>(gone));
+        s_read += more;
+    }
+    input_script_frame();
+}
 
 void ps1::testFrame() {
     if (!s_playing) return;
     const uint32_t frame = ps1_test.frames, disc = g_cd.lines - s_disc;
     const uint32_t took = static_cast<uint16_t>(static_cast<uint16_t>(lines() - s_from) - disc);
-    ps1_test.lines[frame] = static_cast<uint8_t>(took < 255 ? took : 255);
-    ps1_test.draw[frame] = static_cast<uint8_t>(g_drawLines < 255 ? g_drawLines : 255);
+    const auto most = [frame](uint8_t *of, uint32_t value) {
+        if (value > 255) value = 255;
+        if (value > of[frame >> s_shift]) of[frame >> s_shift] = static_cast<uint8_t>(value);
+    };
+    most(ps1_test.lines, took);
+    most(ps1_test.draw, g_drawLines);
     ps1_test.most = took > ps1_test.most ? took : ps1_test.most;
     ps1_test.over += took > 263;
     ps1_test.draw_most = g_drawLines > ps1_test.draw_most ? g_drawLines : ps1_test.draw_most;
-    if (frame % PS1_TEST_EVERY == 0) {
+    if (frame % ps1_test.every == 0) {
         uint32_t parts[COMPACT_PARTS];
-        ps1_test.hashes[frame / PS1_TEST_EVERY] = state_compact_hash(parts);
+        ps1_test.hashes[frame / ps1_test.every] = state_compact_hash(parts);
     }
     if (static uint32_t late; late != render_counts.sprites_late) {
         late = render_counts.sprites_late;
@@ -147,7 +169,7 @@ bool ps1::testFrames(void (*frame)()) {
         static uint32_t picture;
         const uint32_t at = g_drawFrame;
         /* the last frame's list, drawn to its end; now and then its picture's hash */
-        if (gpuSend(picture ^ 1u) && at % PS1_TEST_EVERY == 0 && at / PS1_TEST_EVERY < 1024) ps1_test.pictures[at / PS1_TEST_EVERY] = gpuPictureHash(picture, nullptr);
+        if (gpuSend(picture ^ 1u) && at % ps1_test.every == 0 && at / ps1_test.every < 1024) ps1_test.pictures[at / ps1_test.every] = gpuPictureHash(picture, nullptr);
         if (at == ps1_test_show && ps1_test_pause == 0xFFFFFFFEu) {
             gpuPictureHash(picture, __arena_start);
             ps1_test.done = 1;

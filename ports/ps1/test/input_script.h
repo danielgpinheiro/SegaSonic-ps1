@@ -31,8 +31,11 @@ enum
 };
 
 /* false when the bytes are not such a file. They stay the caller's, and have to stay */
-bool input_script_open(const uint8_t *bytes, uint32_t size);
+bool input_script_open(const uint8_t *bytes, uint32_t size);    /* the file's size */
 uint32_t input_script_frames(void);
+/* for a file longer than the memory it is read to: the next bytes it takes, and that these are now so many bytes further on */
+const uint8_t *input_script_next(void);
+void input_script_moved(int32_t bytes);
 /* a clock frame's controls onto game_controls and to the console; call it once for each */
 void input_script_frame(void);
 

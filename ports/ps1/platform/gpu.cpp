@@ -96,6 +96,43 @@ void blackPictures() {
     }
 }
 
+/* a set is read, or what a stage begins with, the pictures black: after half a second eight dots turn at the bottom right, a step each tenth */
+uint16_t s_signLine;
+uint32_t s_signLines;
+
+void sign() {
+    static const uint8_t places[8][2] = {{6, 0}, {10, 2}, {12, 6}, {10, 10}, {6, 12}, {2, 10}, {0, 6}, {2, 2}};
+    const uint16_t now = ps1::lines();
+    const uint32_t before = s_signLines;
+    s_signLines += static_cast<uint16_t>(now - s_signLine);
+    s_signLine = now;
+    const uint32_t step = s_signLines / 1573;
+    if (step < 5 || step == before / 1573) return;
+    ps1::gpuWait();
+    psyqo::Hardware::GPU::Ctrl = 0x04000000;
+    for (uint32_t dot = 0; dot < 8; dot++) {
+        const uint32_t age = (step - dot) & 7, bright = age < 6 ? 28 - 4 * age : 4, two = (bright << 10 | bright << 5 | bright) * 0x10001u;
+        for (uint32_t y = 0; y < 512; y += 256) {
+            command(0xA0000000u);
+            command((y + 196 + places[dot][1]) << 16 | (292 + places[dot][0]));
+            command(2u << 16 | 2u);
+            command(two);
+            command(two);
+        }
+    }
+}
+
+void signOn() {
+    if (!s_signLines) s_signLine = ps1::lines();
+    ps1::cdWaitHook(sign);
+}
+
+void signOff() {
+    ps1::cdWaitHook(nullptr);
+    if (s_signLines / 1573 >= 5) blackPictures();
+    if (video_state.settings.display_on) s_signLines = 0;
+}
+
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
 
 void lostStart(uint32_t key) {
@@ -156,7 +193,10 @@ void setLoad() {
     blocksFinish();
     blocksFinish();    /* (the first may have started another) */
     s_lostPlace = 0;
-    if (changes) blackPictures();
+    if (changes) {
+        blackPictures();
+        signOn();
+    }
 
     const uint32_t tiles = sectors(ps1::cdFileSize(DISC_TILES(wanted)));
     ps1::cdRead(DISC_TILES(wanted), 0, tiles, __arena_start);
@@ -198,6 +238,7 @@ void blocksFrame() {
     }
     if (!video_state.settings.display_on) {
         /* nothing is shown: what this place of the stage wants may be waited for */
+        signOn();
         blocksFinish();
         store_frame(static_cast<uint32_t>(game_frames()), render_route(), render_characters());
         while (store_next(&read, STORE_READ, true)) {
@@ -212,6 +253,7 @@ void blocksFrame() {
 void shown() {
     setLoad();
     blocksFrame();
+    signOff();
     const uint16_t from = ps1::lines();
     render_picture(static_cast<int>(s_picture), console_bitmap_hidden());
     ps1::promptsAdd(s_picture);

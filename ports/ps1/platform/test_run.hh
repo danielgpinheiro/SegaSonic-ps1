@@ -2,7 +2,7 @@
  *    test_run.hh: a script of the tests played on the console (the test build, with TEST.SSI on the disc)
  *
  *    license:BSD-3-Clause
- *    The state's hash every PS1_TEST_EVERY frames and each frame's time, in ps1_test, which the emulator's RAM is read for. The frames
+ *    The state's hash every 32 frames (more in a script of over 32,768: ps1_test.every) and each frame's time, in ps1_test, which the emulator's RAM is read for. The frames
  *    follow one another without waiting: the logic does not know.
  */
 #pragma once
@@ -10,7 +10,6 @@
 
 #ifdef PS1_TEST
 
-#define PS1_TEST_EVERY 32u
 
 extern "C" struct ps1_test_run {
     uint32_t magic;                                /* "SSTR" */
@@ -20,10 +19,10 @@ extern "C" struct ps1_test_run {
     uint32_t cd_lines, cd_sectors, cd_skipped, cd_retried;
     uint32_t most, over;                           /* lines of the longest frame; frames over a field */
     uint32_t draw_most, late, missing, full;       /* lines of the longest list; of render_counts */
-    uint32_t late_at, unused;                      /* the frame the last late one was in */
-    uint32_t hashes[1024];                         /* after frames 0, 32, 64... */
-    uint32_t pictures[1024];                       /* the pictures of frames 0, 32, 64..., 0: none */
-    uint8_t lines[16384];                          /* each frame's horizontal blanks, the disc's apart, 255 at most */
+    uint32_t late_at, every;                       /* the frame the last late one was in */
+    uint32_t hashes[1024];                         /* after frames 0, every, 2 * every... */
+    uint32_t pictures[1024];                       /* their pictures, 0: none */
+    uint8_t lines[16384];                          /* each frame's horizontal blanks, the disc's apart, 255 at most; the most of 2, 4... frames in a script of over 16,384, 32,768... */
     uint8_t draw[16384];                           /* what of them its list took */
     uint32_t sound_events;                         /* what the sound program asked for, in the game's own time */
     uint32_t sound_missing, sound_spent, sound_longest;    /* notes without a sound; of the CPU's clock / 8, the timer's interrupts */
@@ -32,7 +31,8 @@ extern "C" struct ps1_test_run {
 } ps1_test;
 
 namespace ps1 {
-bool testOpen();                       /* false: no script on the disc */
+bool testOpen();                       /* once: false, no script on the disc */
+bool testPlays();                      /* there was one */
 bool testCompares();                   /* the game's own time, and not the console's: nothing is as it is played */
 void testControls();
 void testFrame();                      /* the game finished a frame */
@@ -47,6 +47,7 @@ void testPauseShown();                 /* and its picture kept, with --show */
 
 namespace ps1 {
 inline bool testOpen() { return false; }
+inline bool testPlays() { return false; }
 inline bool testCompares() { return false; }
 inline void testControls() {}
 inline void testFrame() {}

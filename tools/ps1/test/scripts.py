@@ -51,6 +51,15 @@ def join(players):
 CHOOSER, LATER = {"sonic": 0, "ray": -8, "mighty": 8}, 60
 
 
+# START GAME: the chooser, a button for each player, then the how to play
+WHOLE_FIRST = 999
+
+
+def start_game(players):
+    return MENU + [(740, "action", "accept", 1)] + [(800 + 20 * n, "press", f"start{n + 1}", 4) for n in range(1, players)] + [
+        (900 + 20 * n, "press", f"button{n + 1}", 4) for n in range(players)]
+
+
 def with_character(events, name):
     """a one player play's events for that character"""
     if not CHOOSER[name]:
@@ -95,7 +104,9 @@ def through(path):
     """(events, frames) of a play of a whole stage found by play_through.py: a line each 24 frames, 'dx,dy,jumps' for each player"""
     level, players = path.stem.split("-")[0].rsplit("_", 1)    # (after a "-": what else the play is for)
     players = int(players[0])
-    if level.startswith("stage_"):
+    if level == "whole":
+        events, frame = start_game(players), WHOLE_FIRST
+    elif level.startswith("stage_"):
         events, frame = pick(["up"]) + join(players) + entry(int(level[6:], 16)), 2199
     else:
         events, frame = pick(LEVELS[level]) + join(players), 1599

@@ -86,14 +86,14 @@ void function_not_here(void) { ps1::stop(0xF0F0F0F0u, s_loaded); }
 void ps1::gameStart() {
     game_hooks.controls_update = testOpen() ? testControls : padsFrame;
     game_hooks.frame_done = frameDone;
-    console_ps1_lines = !testOpen();
+    console_ps1_lines = !testPlays();
     gpuStart();
     fiberStart(play);
 }
 
 void ps1::gameFrame() {
     soundWatch();
-    if (!testOpen()) soundVolume(console_window_settings.volume);
+    if (!testPlays()) soundVolume(console_window_settings.volume);
     if (s_leaves) {
         s_leaves = false;
         fiberStart(playAgain);

@@ -43,6 +43,16 @@ uint32_t input_script_frames(void)
 	return frames_all;
 }
 
+const uint8_t *input_script_next(void)
+{
+	return next_run;
+}
+
+void input_script_moved(int32_t bytes)
+{
+	next_run += bytes;
+}
+
 static bool take_run(void)
 {
 	if (runs_left == 0u)

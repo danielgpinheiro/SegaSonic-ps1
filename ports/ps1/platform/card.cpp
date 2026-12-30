@@ -440,7 +440,7 @@ volatile uint32_t g_cardSaves;    /* how many times it was written: for the test
 }
 
 void ps1::cardLoad() {
-    s_open = !testOpen();
+    s_open = !testPlays();
     if (!s_open) return;
     lookAgain();
     makeMine();

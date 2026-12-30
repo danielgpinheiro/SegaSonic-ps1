@@ -262,8 +262,8 @@ void ps1_host_frame_done(void)
 	if (progress)
 	{
 		const struct object *const one = &game->objects[127];
-		const int32_t row[10] = { game->cleared_stages, game->system_mode, game->game_mode, game->scroll_position, one->health, one->x_int, one->y_int,
-			game->players_finished[0], game->goal_unlocked, (int32_t)(uint16_t)game->scroll_end };
+		const int32_t row[12] = { game->cleared_stages, game->system_mode, game->game_mode, game->scroll_position, one->health, one->x_int, one->y_int,
+			game->players_finished[0], game->goal_unlocked, (int32_t)(uint16_t)game->scroll_end, game->objects[126].health, game->objects[125].health };
 
 		if (!branch_left || --branch_left == 0u)
 		{

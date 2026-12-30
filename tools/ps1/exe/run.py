@@ -27,7 +27,7 @@ REDUX = Path("/Applications/PCSX-Redux.app/Contents/MacOS/PCSX-Redux")
 DUCK = EMU / "duckstation-gh3-headless/duckstation-regtest"
 # two or three play in these: more animations than there is room for, some come late (docs/ps1/STREAMING.md)
 SEVERAL = ("_2p", "_3p", "death")
-HEAD, EVERY = 19, 32    # struct ps1_test_run (test_run.hh)
+HEAD = 19    # struct ps1_test_run (test_run.hh)
 
 LUA = """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
@@ -126,14 +126,17 @@ def check(name, folder, at, expected=None):
     magic, done, frames, wanted, stack, fiber, heap, cd_lines, sectors, skipped, retried, *counts = struct.unpack_from(f"<{HEAD}I", ram, at)
     if magic != 0x52545353:
         return False, f"the test did not start: {said(folder)}"
+    each, every = 1, counts[-1]    # (a long script's lines are the most of 'each' frames)
+    while (wanted - 1) // each >= 16384:
+        each *= 2
     hashes = struct.unpack_from("<1024I", ram, at + 4 * HEAD)
     pictures = struct.unpack_from("<1024I", ram, at + 4 * HEAD + 4096)
-    lines, draw = (struct.unpack_from(f"<{max(frames, 1)}B", ram, at + 4 * HEAD + 8192 + 16384 * of) for of in (0, 1))
-    slow = runs([frame for frame, value in enumerate(lines) if value == 255])
+    lines, draw = (struct.unpack_from(f"<{max((frames + each - 1) // each, 1)}B", ram, at + 4 * HEAD + 8192 + 16384 * of) for of in (0, 1))
+    slow = runs([frame * each for frame, value in enumerate(lines) if value == 255])
     lines, draw = sorted(lines), sorted(draw)
     most, over, draw_most, late, missing, full, late_at, _ = counts
     reference = (ROOT / "build/ps1test/reference" / f"{name}.compact").read_text().splitlines()
-    apart = next((frame for frame in range(0, frames, EVERY) if hashes[frame // EVERY] != int(reference[frame].split()[0], 16)), None)
+    apart = next((frame for frame in range(0, frames, every) if hashes[frame // every] != int(reference[frame].split()[0], 16)), None)
     good = done == 1 and apart is None and frames == wanted and frames > 0
     events, unheard, spent, longest, *sounds, tails = struct.unpack_from("<1029I", ram, at + 4 * HEAD + 8192 + 32768)
     if expected == {}:    # (played as it is: the sound program runs from the timer)
@@ -150,8 +153,8 @@ def check(name, folder, at, expected=None):
     if expected == {}:
         good = good and not missing and not full and (not late or any(part in name for part in SEVERAL))
     if expected is not None:
-        there = [(frame, value) for frame, value in expected.items() if frame // EVERY < 1024 and pictures[frame // EVERY]]
-        other = [frame for frame, value in there if pictures[frame // EVERY] != value]
+        there = [(frame, value) for frame, value in expected.items() if frame % every == 0 and frame // every < 1024 and pictures[frame // every]]
+        other = [frame for frame, value in there if pictures[frame // every] != value]
         good = good and not other and (len(there) > 0 or not expected)
         seen = (f"; {len(there) - len(other)} of {len(there)} pictures the same{f' (not {other[:8]})' if other else ''}; a list: median {draw[of // 2]}, 95 % {draw[of * 95 // 100]}, "
                 f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}{f' (the last in frame {late_at})' if late else ''}, missing {missing}, full {full}")
