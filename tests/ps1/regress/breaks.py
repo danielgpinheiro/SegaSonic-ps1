@@ -60,7 +60,8 @@ BREAKS = {
     21: Break([(RENDER, "	side->from = side->first;\n	side->u_from = 0;\n	best = 1 << 30;", "	best = 1 << 30;")]),
     22: Break([(RENDER, "level >= (uint32_t)mix.count || clip->x0 >= clip->x1 || clip->y0 >= clip->y1", "level >= (uint32_t)mix.count")]),
     23: Break([("ports/ps1/platform/gpu.cpp", "words = (w * h + 1) / 2;", "words = w * h / 2;")]),
-    24: Break([(RENDER, "					cells_close(draw);\n					palette = palette_for(draw->layer->slot, number);", "					palette = palette_for(draw->layer->slot, number);")], HOST, "menus ice_1p"),
+    24: Break([(RENDER, "					cells_close(draw);\n					palette = palette_for(draw->layer->slot, number);", "					if (run->head)\n						packet_at = run->to;\n					palette = palette_for(draw->layer->slot, number);\n"
+                "					if (run->head)\n						run->room -= (uint32_t)(packet_at - run->to), run->to = packet_at;\n					cells_close(draw);")], HOST, "menus"),
     25: Break([(RENDER, "across.end - across.first > 1000", "across.end - across.first > 100000"), (RENDER, "down.end - down.first > 490", "down.end - down.first > 100000")]),
     26: Break([(SPRITES, "cells[page][row & 15u] |= taken[page][row & 15u] & bit;", "cells[page][row & 15u] |= bit;")]),
     27: Break([(SETS, "which == RENDER_SCENES ? 98304u", "which == RENDER_SCENES ? 16384u")], HOST, "menus"),
@@ -129,7 +130,8 @@ FULL_BREAKS = {
     41: SLOWLY,
     42: SLOWLY,
     45: WATCHED,
-    46: Break(WATCHED.edits, RELEASE),
+    # (psyqo's own fault, oftener: an interrupt of the timer that does not come, twice a minute)
+    46: Break([(SOUND, "    static uint32_t before;\n", "    static uint32_t before, looks;\n    if (s_timed && !s_paused && ++looks % 1800 == 0) target(static_cast<uint16_t>(now() - 100));\n")], RELEASE),
     50: Break([(GAME, "    if (s_picture) s_picture();\n    ps1::fiberYield();\n", "    if (s_picture) s_picture();\n"), (GAME, "    ps1::cardFrame();\n}", "    ps1::cardFrame();\n    ps1::fiberYield();\n}")], RELEASE),
     51: Break([("ports/ps1/platform/rumble.cpp", "{0x01, 0x44, 0x00, 0x01}", "{0x01, 0x44, 0x00, 0x00}")], RELEASE),
     54: Break([(RENDER, "				if (mirror | over)", "				if (true)")]),

@@ -60,7 +60,7 @@ def watched(command, **given):
     """runs it; ends it when it stands still: a program that stops leaves the emulator waiting, its messages not written yet. Or when its messages
     are over 64 MB: a program that crashes in a loop writes one each time (112 GB in 6 minutes, once)"""
     run, before, idle = subprocess.Popen(command, **given), None, 0
-    while run.poll() is None and idle < 300 and os.fstat(given["stdout"].fileno()).st_size < 64 << 20:
+    while run.poll() is None and idle < 60 and os.fstat(given["stdout"].fileno()).st_size < 64 << 20:
         time.sleep(1)
         spent = subprocess.run(["ps", "-o", "time=", "-p", str(run.pid)], capture_output=True, text=True).stdout.strip().split(".")[0]
         idle = idle + 1 if spent == before else 0
@@ -162,7 +162,7 @@ def check(name, folder, at, expected=None, fault=None):
         good = good and theirs_same
     good = good and not unheard
     # (what the disc did wrong: nothing, in an emulator; with a fault, what the fault is found by)
-    found = {"S": skipped, "L": skipped, "D": retried, "E": errors, "R": errors, "B": bad, "P": errors}
+    found = {"S": skipped, "L": skipped, "D": retried, "A": retried, "E": errors, "R": errors, "B": bad, "P": errors}
     if not fault:
         good = good and not (skipped or retried or errors or bad)
     elif fault[0].islower():

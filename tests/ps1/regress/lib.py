@@ -117,7 +117,7 @@ def rows(name, *stream):
     need(render.TOOL, ASSETS, SCRIPTS / f"{name}.ssi", PACK / "sprites.dir")
     out = OUT / f"{name}{'-'.join(map(str, stream))}.rows"
     OUT.mkdir(parents=True, exist_ok=True)
-    tool(render.TOOL, "--ps1-input", SCRIPTS / f"{name}.ssi", "--assets", ASSETS, "--ps1-render", PACK, out, *(["--ps1-render-stream", *stream] if stream else []))
+    tool(render.TOOL, "--ps1-input", SCRIPTS / f"{name}.ssi", "--assets", ASSETS, "--ps1-render", PACK, out, *(["--ps1-render-stream", *stream] if stream else []), timeout=300)
     import numpy as np
     made = np.fromfile(out, np.uint32).reshape(-1, len(render.FIELDS)).astype(np.int64)
     out.unlink()

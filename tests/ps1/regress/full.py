@@ -129,9 +129,10 @@ def no_interrupt_of_the_gpus_dma():
 
 
 @reg(2, "psyqo aborts after a read that was given up: 'irq() called with no action'", "full")
-@uses(cd=("D 150",))
+@uses(cd=("D 150", "A 20"))
 def a_read_given_up():
-    fault("D 150")
+    fault("D 150")    # (silence, given up at last)
+    fault("A 20")     # (in the middle of it: the next sector is there before the Pause's answer)
 
 
 @reg(3, "a sector is written behind the buffer when the last Pause is refused", "full")
@@ -207,8 +208,9 @@ def the_first_picture_has_its_place():
 
 @reg(29, "the pause shows the frame before, in grey", "full")
 def the_pause_shows_the_frame():
+    """(where everything moves: half of the picture is another in the frame before)"""
     redux_there()
-    code, said = seated(1, *PLAY, "--kind", "test-regress-pause", "--pause", 2500, "--step", 2, "ice_1p", good=False)
+    code, said = seated(1, *PLAY, "--kind", "test-regress-pause", "--pause", 1700, "--step", 2, "volcano_1p", good=False)
     found = re.search(r"(\d+) pixels are not the frame's in grey, (\d+) are the words'", said)
     expect(found, said[-300:])
     expect(code == 0 and found[1] == "0" and found[2] != "0", found[0])

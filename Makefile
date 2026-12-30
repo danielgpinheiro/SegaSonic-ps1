@@ -65,7 +65,7 @@ test-disc:
 
 # every fault a drive may have, made up: found, read again, the game the same; and with the check off it has to go wrong
 test-cd:
-	$(PYTHON) tools/ps1/exe/run.py --jobs 8 --cd "S 20" "L 20" "D 150" "E 30" "R 60" "B 20" "P 3" "s 20" "b 5" -- menus
+	$(PYTHON) tools/ps1/exe/run.py --jobs 8 --cd "S 20" "L 20" "D 150" "A 20" "E 30" "R 60" "B 20" "P 3" "s 20" "b 5" -- menus
 
 test-duck:
 	$(PYTHON) tools/ps1/exe/run.py --on duckstation ice_1p ice_3p attract menus opening_2p desert_3p trap_2p volcano_1p stage_04 stage_06 stage_08 stage_0A stage_0C stage_10 stage_11

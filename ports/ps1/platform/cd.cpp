@@ -382,6 +382,12 @@ bool ps1::cdDone() {
         if (s_job.seen != s_read.m_got) {
             s_job.seen = s_read.m_got;
             s_job.waited = 0;
+#ifdef PS1_TEST
+            if (s_read.m_got + 8 < s_job.count && fault('A')) {
+                s_job.aborting = true;
+                s_read.abort();
+            }
+#endif
         }
         /* (near its end a read ends by itself) */
         const bool useless = s_read.m_bad && !s_job.aborting && s_read.m_got + 8 < s_job.count;
