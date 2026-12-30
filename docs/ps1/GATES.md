@@ -114,9 +114,10 @@ attract mode): **the state is the PC's on every frame of all 61**. Lines are the
 ## Gate 10: release candidate
 
 - **10.1** Consoles: not tried. The list is in `HARDWARE.md`.
-- **10.2** Complete plays: the whole game with one and three players (above). Two hours of attract: 2.2 hours of the console's time, the release alone, looked at each second: the PC's state each time, no sprite late or missing (DuckStation, `idle.py`). Repeated loads: the same run has one every
+- **10.2** Complete plays: the whole game with one and three players (above). Two hours of attract: 433,003 frames of the release alone, over two hours of the console's time, looked at 7,737 times: the PC's state each time, no sprite late or missing (DuckStation, `idle.py`). Repeated loads: the same run has one every
   half minute or so. A slow disc: at single speed eight scripts, one to three players and the attract mode, stay the PC's; with one player no sprite was late or missing, and in the two compared as many frames are long as at double speed (PCSX-Redux). A controller pulled out: goes on.
-- **10.3** One command on a fresh clone: being checked again since the version stamp.
-- **10.4** The whole history since upstream's commit was searched for the game's data: 529 files of the history against every file of the game, none has any of it (`tools/ps1/check_history.py`).
+- **10.3** One command on a fresh clone gives a disc, from the ROM's zip in an empty folder. With the same `art/` it is the same bytes as here: SHA-256 `1f3e5373…` of
+  commit `60c0e46` in both. The disc without `art/` was played too (attract mode, both emulators). Without `art/`, or from another commit (the version stamp), the bytes differ. **The candidate here is that one.**
+- **10.4** The whole history since upstream's commit was searched for the game's data: 575 files of the history against every file of the game, none has any of it (`tools/ps1/check_history.py`).
 - **10.5** `BUILD.md`, `DIFFERENCES.md`, `CREDITS.md`; the lessons are in the workspace's `docs/ports/segasonic/83-segasonic-ps1-port-lessons.md`.
 - **10.6** `PROPOSAL.md`, a draft. Nobody was contacted, nothing was pushed.
