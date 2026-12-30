@@ -7,10 +7,13 @@
 #include "fiber.hh"
 #include "gpu.hh"
 #include "pads.hh"
+#include "pause.hh"
 #include "platform.hh"
+#include "sound.hh"
 #include "test_run.hh"
 
 extern "C" {
+#include "console.h"
 #include "game/platform.h"
 #include "game/port.h"
 
@@ -26,13 +29,27 @@ namespace {
 uint32_t s_loaded = ~0u;    /* the file in the stages' room */
 bool s_title_over;          /* the title's block is over that one's end */
 
+bool s_leaves;              /* the pause's EXIT was picked: the game starts again at the main menu */
+
 void frameDone() {
     ps1::testFrame();
+    if ((ps1::padsWantPause() || ps1::testWantsPause()) && ps1::pauseRun()) s_leaves = true;
     ps1::fiberYield();
 }
 
 void play() {
     game_power_on();
+    game_run();
+}
+
+/* (as the PC's restart, ports/sdl/main.c) */
+void playAgain() {
+    uint8_t saved[GAME_SAVED_BYTES];
+    game_saved_get(saved);
+    game_restart();
+    game_saved_put(saved, sizeof saved);
+    console_menu_power_on();
+    ps1::soundGoOn(true);
     game_run();
 }
 
@@ -71,6 +88,10 @@ void ps1::gameStart() {
 }
 
 void ps1::gameFrame() {
+    if (s_leaves) {
+        s_leaves = false;
+        fiberStart(playAgain);
+    }
     if (testFrames(fiberResume)) return;
     /* (psyqo has just turned the pictures: with parity 0 it shows the lower one) */
     gpuSend(g_gpu->getParity() ^ 1u);

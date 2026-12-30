@@ -130,10 +130,47 @@ static bool binding(const Pad pads[3]) {
     return waits >= 0 || taken;
 }
 
+struct Players {
+    Pad pads[3];
+    Players() {
+        const bool tap = s_pads.isPadConnected(Pad::Pad1b) || s_pads.isPadConnected(Pad::Pad1c);
+        pads[0] = Pad::Pad1a;
+        pads[1] = tap ? Pad::Pad1b : Pad::Pad2a;
+        pads[2] = tap ? Pad::Pad1c : Pad::Pad2b;
+    }
+};
+
+static constexpr uint32_t kPauses = ACTION_BIT(ACTION_START) | ACTION_BIT(ACTION_BACK);
+static uint32_t s_before, s_beforeOf[3];
+static bool s_wantPause;
+
+static uint32_t actionsOf(int player, Pad of, int roll[2]) {
+    return s_pads.getPadType(of) == psyqo::AdvancedPad::PadType::Mouse ? mouse(player, of, roll) : pad(player, of, roll);
+}
+
+bool ps1::padsWantPause() {
+    const bool wanted = s_wantPause;
+    s_wantPause = false;
+    return wanted;
+}
+
+uint32_t ps1::padsPause(uint32_t *held) {
+    const Players players;
+    ball kept[3];
+    int roll[2];
+    __builtin_memcpy(kept, s_ball, sizeof kept);
+    *held = 0;
+    for (int player = 0; player < 3; player++)
+        *held |= s_beforeOf[player] = s_pads.isPadConnected(players.pads[player]) ? actionsOf(player, players.pads[player], roll) : 0;
+    __builtin_memcpy(s_ball, kept, sizeof kept);
+    const uint32_t pressed = *held & ~s_before;
+    s_before = *held;
+    return pressed;
+}
+
 void ps1::padsFrame() {
-    static uint32_t before;
-    const bool tap = s_pads.isPadConnected(Pad::Pad1b) || s_pads.isPadConnected(Pad::Pad1c);
-    const Pad pads[3] = {Pad::Pad1a, tap ? Pad::Pad1b : Pad::Pad2a, tap ? Pad::Pad1c : Pad::Pad2b};
+    const Players players;
+    const Pad(&pads)[3] = players.pads;
     uint32_t held = 0, pressed, jumps = 0, starts = 0;
     const bool waits = binding(pads);
 
@@ -142,20 +179,26 @@ void ps1::padsFrame() {
         const Pad of = pads[player];
         if (!s_pads.isPadConnected(of)) {
             s_ball[player] = {};
+            s_beforeOf[player] = 0;
             continue;
         }
         int roll[2] = {0, 0};
-        const uint32_t actions = s_pads.getPadType(of) == psyqo::AdvancedPad::PadType::Mouse ? mouse(player, of, roll) : pad(player, of, roll);
+        const uint32_t actions = actionsOf(player, of, roll);
         if (actions & ACTION_BIT(ACTION_JUMP)) jumps |= 1u << player;
-        if ((actions & ACTION_BIT(ACTION_START)) && (!console_in_game() || console_start_prompted(player))) starts |= 1u << player;
+        if (!console_in_game() || console_start_prompted(player)) {
+            if (actions & ACTION_BIT(ACTION_START)) starts |= 1u << player;
+        } else if (actions & ~s_beforeOf[player] & kPauses) {
+            s_wantPause = true;
+        }
+        s_beforeOf[player] = actions;
         /* the board's X counts the other way */
         game_controls.trackball_x[player] = static_cast<uint16_t>(game_controls.trackball_x[player] - roll[0]);
         game_controls.trackball_y[player] = static_cast<uint16_t>(game_controls.trackball_y[player] + roll[1]);
         held |= actions;
     }
     if (waits) held = jumps = starts = 0;
-    pressed = held & ~before;
-    before = held;
+    pressed = held & ~s_before;
+    s_before = held;
     game_controls.port_a = static_cast<uint8_t>(~((jumps & 1u) | (jumps & 4u)));
     game_controls.port_b = static_cast<uint8_t>(~(jumps >> 1 & 1u));
     game_controls.port_e = static_cast<uint8_t>(~((starts & 3u) << 4 | (starts & 4u) << 5));

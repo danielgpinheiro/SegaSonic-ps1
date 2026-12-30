@@ -62,7 +62,8 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         eastl::atomic_signal_fence(eastl::memory_order_release);
         seek();
     }
-    /* the next answer of any kind ends the read, as failed */
+    /* the read ends, as failed, when its Pause is over. Not at an answer before that: with no action left psyqo stops the program at the
+       next one (its irq() takes all there are in one interrupt, before irq_guard.cpp sees them) */
     void abort() {
         psyqo::Kernel::fastEnterCriticalSection();
         m_abort = true;
@@ -78,7 +79,7 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         CDRom::Ctrl.throwAway();
         CDRom::DataRequest = 0;
         CDRom::InterruptControl.throwAway();
-        if (m_abort || getState() != State::READING) return aborted();    /* (a sector can land behind a Pause) */
+        if (m_abort || getState() != State::READING) return false;    /* (a sector can land behind a Pause) */
         CDRom::DataRequest = 0x80;
         SBus::Dev5Ctrl = 0x20943;
         SBus::ComCtrl = 0x1323;    /* (put back below: with it the SPU loses writes) */
@@ -101,7 +102,7 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         eastl::atomic_signal_fence(eastl::memory_order_release);
         return false;
     }
-    bool end(const psyqo::CDRomDevice::Response &) override { return aborted(); }
+    bool end(const psyqo::CDRomDevice::Response &) override { return false; }
     bool complete(const psyqo::CDRomDevice::Response &) override {
         if (aborted()) return true;
         switch (getState()) {
@@ -118,7 +119,7 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         }
     }
     bool acknowledge(const psyqo::CDRomDevice::Response &) override {
-        if (aborted()) return true;
+        if (m_abort) return false;
         switch (getState()) {
             case State::SETLOC:
                 setState(State::SETMODE);

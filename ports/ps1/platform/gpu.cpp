@@ -9,6 +9,7 @@
 #include "gpu.hh"
 
 #include <common/hardware/dma.h>
+#include <psyqo/hardware/cpu.hh>
 #include <psyqo/hardware/gpu.hh>
 #include <psyqo/kernel.hh>
 
@@ -35,7 +36,7 @@ constexpr uint32_t kIndexSectors = 12;       /* the most a set's index takes */
 constexpr uint32_t kReadBlocks = 4;          /* in one read while the game goes on */
 
 bool s_loaded;               /* some set is */
-uint32_t s_picture;          /* the one the next list is for */
+uint32_t s_picture;          /* the one the next list is for: the one that is shown now */
 bool s_pending;              /* a list is made and not sent */
 uint32_t s_sprites;          /* the file of the set's sprites */
 enum class Reading : uint8_t { NOTHING, BLOCKS, INDEX, LOST };
@@ -73,6 +74,15 @@ void upload(const void *from, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
         psyqo::Hardware::GPU::Ctrl = 0x04000000;
     }
     for (uint32_t i = words & ~15u; i < words; i++) command(*at++);
+}
+
+void readStart(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    ps1::gpuWait();
+    psyqo::Hardware::GPU::Ctrl = 0x04000000;
+    command(0xC0000000u);
+    command(y << 16 | x);
+    command(h << 16 | w);
+    psyqo::Hardware::GPU::Ctrl = 0x04000003;
 }
 
 void blackPictures() {
@@ -221,7 +231,17 @@ void ps1::gpuWait() {
     }
 }
 
+/* psyqo is told of each end of the GPU's DMA: it puts an empty entry in its queue of 32 callbacks, whose oldest is lost when it is full
+   (a disc read's end, in a frame with many uploads), and turns the DMA's direction back while the next one may run. No picture goes
+   through psyqo, so its interrupts are off (channels 2 and 6) */
+static void interruptsOff() {
+    psyqo::Kernel::fastEnterCriticalSection();
+    psyqo::Hardware::CPU::DICR = psyqo::Hardware::CPU::DICR & ~(0x7F000000u | 1u << 18 | 1u << 22);
+    psyqo::Kernel::fastLeaveCriticalSection();
+}
+
 void ps1::gpuStart() {
+    interruptsOff();
     soundStart(__arena_start, !testCompares());
     if (!cdFileSize(DISC_SPR(RENDER_SCENES))) {
         game_hooks.frame_shown = shownNot;
@@ -266,14 +286,39 @@ bool ps1::gpuSend(uint32_t next) {
     return true;
 }
 
-uint32_t ps1::gpuPictureHash(uint32_t picture, uint32_t *keep) {
-    uint32_t hash = 0x811C9DC5u;
+/* (a list is made for the picture that is shown meanwhile: it is hidden by the time the list goes) */
+uint32_t ps1::gpuHidden() { return s_picture ^ 1u; }
+
+void ps1::gpuDrawNow(uint32_t picture) {
+    render_picture(static_cast<int>(picture), console_bitmap_hidden());
+    s_pending = true;
+    gpuSend(s_picture);
+    gpuWait();
+}
+
+void ps1::gpuRead(uint16_t *to, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    uint32_t *at = reinterpret_cast<uint32_t *>(to);
+    readStart(x, y, w, h);
+    for (uint32_t i = 0; i < w * h / 2; i++) {
+        while (!(psyqo::Hardware::GPU::Ctrl & (1u << 27))) {
+        }
+        *at++ = psyqo::Hardware::GPU::Data;
+    }
+    psyqo::Hardware::GPU::Ctrl = 0x04000000;
+}
+
+void ps1::gpuCopy(uint32_t from, uint32_t to) {
     gpuWait();
     psyqo::Hardware::GPU::Ctrl = 0x04000000;
-    command(0xC0000000u);
-    command((picture ? RENDER_PICTURE_Y : 0) << 16);
+    command(0x80000000u);
+    command(from << 16);
+    command(to << 16);
     command(RENDER_HEIGHT << 16 | RENDER_WIDTH);
-    psyqo::Hardware::GPU::Ctrl = 0x04000003;
+}
+
+uint32_t ps1::gpuPictureHash(uint32_t picture, uint32_t *keep) {
+    uint32_t hash = 0x811C9DC5u;
+    readStart(0, picture ? RENDER_PICTURE_Y : 0, RENDER_WIDTH, RENDER_HEIGHT);
     for (uint32_t i = 0; i < RENDER_WIDTH * RENDER_HEIGHT / 2; i++) {
         while (!(psyqo::Hardware::GPU::Ctrl & (1u << 27))) {
         }

@@ -3,7 +3,7 @@
 and says what the game did. Usage: play.py [--on redux] [--pad digital|analog|mouse] [--every N] [--frames N] [--keep] FRAME:BUTTON[:FRAMES[:VALUE]] ...
   a frame is a field from the power on; the menu is there from about 1500 on
   BUTTON  digital: Up Down Left Right Cross Circle Square Start ...; analog also LLeft LRight LUp LDown with a VALUE from 0 to 1;
-          mouse: Left Right (its buttons), PointerX with a VALUE from 0 to 1, given again in each of the FRAMES
+          mouse: Left Right (its buttons), Pointer (sideways) with a VALUE from 0 to 1, given again in each of the FRAMES
   --every N  keeps a picture each N fields in build/ps1/run/play (the game's: they stay there)
 A line each second: the stage, the modes, how far it is, and player 1's vitality, place and speed."""
 import argparse
@@ -76,6 +76,9 @@ listener = PCSX.Events.createEventListener('GPU::Vsync', function()
     file:close()
   end
   if field == %d then
+    local file = io.open('ram.bin', 'wb')
+    file:write(ffi.string(ram, 0x200000))
+    file:close()
     seen:close()
     PCSX.quit(0)
   end
@@ -111,11 +114,12 @@ def main():
     asked.add_argument("--on", choices=("duckstation", "redux"), default="duckstation")
     asked.add_argument("--frames", type=int, default=0)
     asked.add_argument("--every", type=int, default=0)
+    asked.add_argument("--name", default="", help="of the run's folder, for several at once")
     asked.add_argument("--kind", default="release")
     asked.add_argument("events", nargs="*")
     asked = asked.parse_args()
     folder = make.OUT / asked.kind
-    mine = run.RUNS / ("play" if asked.on == "duckstation" else "play-redux")
+    mine = run.RUNS / ("play" if asked.on == "duckstation" else "play-redux" + asked.name)
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
     given = inputs(asked.events, asked.pad)

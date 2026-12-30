@@ -5,10 +5,13 @@
  *    Player 1 is port 1. With a multitap there, players 2 and 3 are its B and C; else they are port 2, and its B with one there.
  */
 #pragma once
+#include <stdint.h>
 
 namespace ps1 {
 
 void padsPrepare();    /* in prepare() */
+uint32_t padsPause(uint32_t *held);    /* while the game is paused: the actions pressed since the last time, and held; the game's own controls stay */
+bool padsWantPause();                  /* Start or back was pressed in a stage (once) */
 void padsFrame();      /* a clock frame's controls onto game_controls and to the console */
 
 }  // namespace ps1

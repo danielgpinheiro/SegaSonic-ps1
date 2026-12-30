@@ -16,6 +16,10 @@ void soundStart(uint8_t *room, bool timed);
 /* Another set's: its file is read to 'room', its songs go to the end of the room, which is 'end'. The bytes they take there */
 uint32_t soundSet(uint32_t set, uint8_t *room, uint8_t *end);
 
+/* The pause: the program and the voices stand still, and go on from there; 'fresh': from a program at its start (sound_power_on) */
+void soundPause();
+void soundGoOn(bool fresh);
+
 struct SoundTime {
     uint32_t spent, longest;    /* of the CPU's clock / 8, in the timer's interrupts, and the longest of them */
 };

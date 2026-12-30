@@ -103,9 +103,10 @@ def program(kind, ram=2):
     disc.header(OUT / "disc_files.h")
     prompts.make(OUT / "prompts.inc")
     library = nugget()
-    define = ["-DPS1_TEST"] if kind == "test" else []
+    testing = kind.startswith("test")    # (test-NAME: one of its own, while another runs)
+    define = ["-DPS1_TEST"] if testing else []
     game = [path for path in build.GAME if path.name not in build.NOT_ON_PS1 and path not in NOT_ITS_SOUND] + [ROOT / "ports/ps1/game/no_test_mode.c", build.LIBC]
-    game += [path for path in build.RUNTIME if path.name not in ("tables.c", "game_data.c")] + (build.TESTS if kind == "test" else [])
+    game += [path for path in build.RUNTIME if path.name not in ("tables.c", "game_data.c")] + (build.TESTS if testing else [])
     objects = build.compile_all(game, "game", ("-Os", "-DSEGASONIC_VIDEO_PACKED", *OWN_NAMES), out=OUT / kind)
     of_tables = next(path for path in objects if path.name == "src__table.c.o")
     weak = of_tables.with_name("table-weak.o")
@@ -115,7 +116,7 @@ def program(kind, ram=2):
     objects += build.compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.c", ROOT / "ports/ps1/platform/ball.c",
                                   ROOT / "ports/ps1/platform/buttons.c"], "render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"), out=OUT / kind)
     objects += build.compile_all([*(ROOT / "ports/ps1/sound").glob("*.c"), ROOT / "build/ps1pack/sound_ps1.c"], "sound",
-                                 ("-O2", "-DSEGASONIC_VIDEO_PACKED", *(["-DPS1_SOUND_LOG"] if kind == "test" else [])), out=OUT / kind,
+                                 ("-O2", "-DSEGASONIC_VIDEO_PACKED", *(["-DPS1_SOUND_LOG"] if testing else [])), out=OUT / kind,
                                  includes=[*build.INCLUDES, "build/ps1pack"])
     platform = sorted((ROOT / "ports/ps1/platform").glob("*.cpp")) + sorted((ROOT / "ports/ps1/platform").glob("*.S"))
     objects += build.compile_all(platform, "platform", ("-Os", *define, *flags_of_compiler()), out=OUT / kind, base=CPP, includes=CPP_INCLUDES)

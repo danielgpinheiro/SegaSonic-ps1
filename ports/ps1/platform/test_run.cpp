@@ -22,6 +22,7 @@ extern "C" {
 #include "../test/state_compact.h"
 #include "../render/render.h"
 #include "../sound/layer.h"
+#include "console.h"
 
 ps1_test_run ps1_test;
 }
@@ -32,6 +33,9 @@ extern uint32_t __arena_start[];
 volatile uint32_t ps1_test_show = 0xFFFFFFFFu;
 /* and run.py --paced 1 here: a frame a field, as the game is played, and the disc is not waited for */
 volatile uint32_t ps1_test_paced = 0x50414345u;
+/* run.py --pause: the frame after which the game is paused: EXIT chosen, CONTINUE again, and picked. With --show the run ends in the
+   pause's step ps1_test_show, its picture at __arena_start */
+volatile uint32_t ps1_test_pause = 0xFFFFFFFEu;
 }
 
 static bool s_playing;
@@ -107,6 +111,26 @@ static void over() {
                           static_cast<unsigned>(sound_counts.missing_after));
 }
 
+static uint32_t s_step;
+
+bool ps1::testPauses() { return s_playing; }
+
+bool ps1::testWantsPause() { return s_playing && ps1_test.frames == ps1_test_pause; }
+
+uint32_t ps1::testPause(uint32_t *held) {
+    const uint32_t step = s_step++;
+    *held = step >= 12 && step < 16 ? ACTION_BIT(ACTION_ACCEPT) : 0;
+    return step == 4 ? ACTION_BIT(ACTION_DOWN) : step == 8 ? ACTION_BIT(ACTION_UP) : step == 12 ? ACTION_BIT(ACTION_ACCEPT) : 0;
+}
+
+void ps1::testPauseShown() {
+    if (!s_playing || s_step != ps1_test_show) return;
+    gpuPictureHash(gpuHidden() ^ 1u, __arena_start);
+    ps1_test.done = 1;
+    for (;;) {
+    }
+}
+
 bool ps1::testFrames(void (*frame)()) {
     if (!s_playing) return false;
     if (ps1_test_paced == 1) {
@@ -124,7 +148,7 @@ bool ps1::testFrames(void (*frame)()) {
         const uint32_t at = g_drawFrame;
         /* the last frame's list, drawn to its end; now and then its picture's hash */
         if (gpuSend(picture ^ 1u) && at % PS1_TEST_EVERY == 0 && at / PS1_TEST_EVERY < 1024) ps1_test.pictures[at / PS1_TEST_EVERY] = gpuPictureHash(picture, nullptr);
-        if (at == ps1_test_show) {
+        if (at == ps1_test_show && ps1_test_pause == 0xFFFFFFFEu) {
             gpuPictureHash(picture, __arena_start);
             ps1_test.done = 1;
             for (;;) {

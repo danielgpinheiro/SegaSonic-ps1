@@ -173,6 +173,36 @@ def patched(folder, address, word):
         exe.write_bytes(kept)
 
 
+def show_pause(name, frame, step, folder, at, on):
+    """build/ps1render/NAME-FRAME-pause-STEP.png: the pause after that frame, and where it is not the host's frame in the PC's grey"""
+    sys.path.insert(0, str(ROOT / "tools/ps1/render"))
+    import numpy as np
+    import render
+    mine = RUNS / f"pause-{name}"
+    shutil.rmtree(mine, ignore_errors=True)
+    mine.mkdir(parents=True)
+    names = make.symbols(folder / "segasonic.elf")
+    with patched(folder, names["ps1_test_show"], step), patched(folder, names["ps1_test_pause"], frame):
+        image = disc.test(folder, name, True)
+    {"redux": redux, "duckstation": duckstation}[on](name, image, at, mine, 3000 + frame * 2, 2)
+    render.play(name, [(frame - 1, mine / "host.raw")])
+    host = np.fromfile(mine / "host.raw", np.uint16)[render.SCREEN:2 * render.SCREEN].reshape(224, 320).astype(int)
+    start = names["__arena_start"] & 0x1FFFFFFF
+    console = np.frombuffer((mine / "ram.bin").read_bytes()[start:start + 2 * render.SCREEN], np.uint16).reshape(224, 320) & 0x7FFF
+    grey = ((host & 31) * 77 + (host >> 5 & 31) * 150 + (host >> 10 & 31) * 29) * 3 >> 10
+    other = console != (grey << 10 | grey << 5 | grey)
+    words = np.zeros_like(other)
+    for top in (16, 96, 112):
+        words[top:top + 8, 120:200] = True
+    path = render.OUT / f"{name}-{frame}-pause-{step}.png"
+    render.png(path, np.concatenate([render.rgb(host.astype(np.uint16)), render.rgb(console), np.repeat((other * 255).astype(np.uint8)[..., None], 3, 2)], 1))
+    print(f"{path}: {(other & ~words).sum()} pixels are not the frame's in grey, {(other & words).sum()} are the words'")
+    shutil.rmtree(mine)
+    image.unlink()
+    image.with_suffix(".cue").unlink()
+    return (other & ~words).any() or not (other & words).any()
+
+
 def show(name, frame, folder, at, on):
     """build/ps1render/NAME-FRAME-console.png: the host's model of the picture, the emulator's, where they differ"""
     sys.path.insert(0, str(ROOT / "tools/ps1/render"))
@@ -210,23 +240,28 @@ def main():
     asked.add_argument("--paced", action="store_true", help="a frame a field, as it is played: the sprites the disc brings too late are counted")
     asked.add_argument("scripts", nargs="*")
     asked.add_argument("--show", nargs=2, metavar=("SCRIPT", "FRAME"))
+    asked.add_argument("--pause", type=int, metavar="FRAME", help="pauses after that frame, goes to EXIT, back to CONTINUE and on: all has to be the same; with --step N the run ends there and its picture is compared")
+    asked.add_argument("--step", type=int)
+    asked.add_argument("--kind", default="test", help="test-NAME: a program of its own, while another run has the test's")
     asked = asked.parse_args()
     names = asked.scripts or sorted(path.stem for path in disc.SCRIPTS.glob("*.ssi"))
-    folder = make.OUT / ("test" if asked.ram == 2 else f"test{asked.ram}")
+    folder = make.OUT / (asked.kind if asked.ram == 2 else f"{asked.kind}{asked.ram}")
     if not asked.no_build:
-        make.program("test", asked.ram)
+        make.program(asked.kind, asked.ram)
     print(make.said(folder), flush=True)
     names_of = make.symbols(folder / "segasonic.elf")
     at = names_of["ps1_test"]
     if asked.show:
         return show(asked.show[0], int(asked.show[1]), folder, at, asked.on)
+    if asked.step is not None:
+        return max(show_pause(name, asked.pause, asked.step, folder, at, asked.on) for name in names)
     wrong, mastering = 0, threading.Lock()
 
     def one(name):
-        mine = RUNS / f"{asked.on}-{name}"
+        mine = RUNS / f"{asked.on}-{asked.kind}-{name}"
         shutil.rmtree(mine, ignore_errors=True)
         mine.mkdir(parents=True)
-        with mastering, patched(folder, names_of["ps1_test_paced"], int(asked.paced)):
+        with mastering, patched(folder, names_of["ps1_test_paced"], int(asked.paced)), patched(folder, names_of["ps1_test_pause"], 0xFFFFFFFE if asked.pause is None else asked.pause):
             image = disc.test(folder, name, asked.pictures or asked.paced)
         frames = struct.unpack_from("<I", (disc.SCRIPTS / f"{name}.ssi").read_bytes(), 4)[0]
         since = time.time()

@@ -38,12 +38,14 @@ namespace {
 
 constexpr uint32_t kStackBytes = 1536;
 constexpr uint32_t kHeadBytes = 16;
+constexpr uint16_t kVolume = 0x3FFF;
 constexpr uint32_t kTimer = static_cast<uint32_t>(psyqo::Hardware::CPU::IRQ::Timer2);
 
 alignas(8) uint8_t s_stack[kStackBytes];
 alignas(4) uint8_t s_places[2048 - kHeadBytes];    /* the set's */
 uint32_t s_commonEnd;                               /* in the chip's memory; 0: there is no sound */
 bool s_timed;
+uint16_t s_pitches[24];                             /* the voices' own, while the game is paused */
 uint16_t s_batch, s_strike;                         /* when the next ones are due */
 
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
@@ -111,8 +113,8 @@ void chipStart() {
     }
     SPU_KEY_ON_LOW = 0xFFFF;
     SPU_KEY_ON_HIGH = 0x00FF;
-    SPU_VOL_MAIN_LEFT = 0x3FFF;
-    SPU_VOL_MAIN_RIGHT = 0x3FFF;
+    SPU_VOL_MAIN_LEFT = kVolume;
+    SPU_VOL_MAIN_RIGHT = kVolume;
 }
 
 /* ---- the program's time ---- */
@@ -202,6 +204,26 @@ void ps1::soundStart(uint8_t *room, bool timed) {
     psyqo::Kernel::fastLeaveCriticalSection();
     COUNTERS[2].mode = 0x250;    /* the clock / 8, an interrupt each time at the target, round at 65536 */
     s_timed = true;
+    goOn();
+}
+
+/* (at pitch 0 a voice stays where it is: psx-spx, "SPU ADPCM Pitch") */
+void ps1::soundPause() {
+    if (!s_commonEnd) return;
+    hold();
+    SPU_VOL_MAIN_LEFT = 0;
+    SPU_VOL_MAIN_RIGHT = 0;
+    for (uint32_t voice = 0; voice < 24; voice++) {
+        s_pitches[voice] = SPU_VOICES[voice].sampleRate;
+        SPU_VOICES[voice].sampleRate = 0;
+    }
+}
+
+void ps1::soundGoOn(bool fresh) {
+    if (!s_commonEnd) return;
+    for (uint32_t voice = 0; voice < 24; voice++) SPU_VOICES[voice].sampleRate = fresh ? 0 : s_pitches[voice];
+    SPU_VOL_MAIN_LEFT = kVolume;
+    SPU_VOL_MAIN_RIGHT = kVolume;
     goOn();
 }
 

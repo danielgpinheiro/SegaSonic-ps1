@@ -37,6 +37,10 @@ bool testCompares();                   /* the game's own time, and not the conso
 void testControls();
 void testFrame();                      /* the game finished a frame */
 bool testFrames(void (*frame)());      /* false: no test runs */
+bool testPauses();                     /* run.py --pause: a pause in the middle of the script, */
+bool testWantsPause();                 /* after this frame, */
+uint32_t testPause(uint32_t *held);    /* its presses, */
+void testPauseShown();                 /* and its picture kept, with --show */
 }  // namespace ps1
 
 #else
@@ -47,6 +51,10 @@ inline bool testCompares() { return false; }
 inline void testControls() {}
 inline void testFrame() {}
 inline bool testFrames(void (*)()) { return false; }
+inline bool testPauses() { return false; }
+inline bool testWantsPause() { return false; }
+inline uint32_t testPause(uint32_t *) { return 0; }
+inline void testPauseShown() {}
 }  // namespace ps1
 
 #endif
