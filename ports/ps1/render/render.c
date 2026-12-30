@@ -1,0 +1,1467 @@
+/*
+ *    render.c: render.h: the layers in the mixer's order, the planes, the characters, the bitmap, the palettes
+ *
+ *    license:BSD-3-Clause
+ *    What each layer shows is as runtime/src/video_lists.c works it out; how it is drawn is the PS1's. VRAM, in halfwords:
+ *      x 0-319     the pictures at y 0 and 256, 224 lines; under each, 32 lines of palettes: 16 palettes a line that are the
+ *                  game's own 1,024 by number, then 4 more for one that is wanted twice with other colour offsets
+ *      x 320-1023  texture pages: tiles from the last page of the lower half back, the characters in the lower half's first
+ *                  page, the bitmap in the upper half's left when there is one, and sprites in all the rest (sprites.c)
+ */
+#include "render.h"
+
+#include "../common/lz4_block.h"
+#include "packets.h"
+#include "sprites.h"
+#include "video/frame.h"
+#include "video/native.h"
+
+#include <string.h>
+
+#define PALETTES        1024u
+#define SPARE_PALETTES  256u
+#define NO_OFFSETS      2u
+#define SLOTS           5u         /* ways a palette is made in one picture: its colour offsets, and bit 15 or not */
+
+#define TILE_PAGES      9u
+#define TILE_PAGE_X(n)  (960u - (n) * 64u)
+#define TILE_PAGE_Y     256u
+#define TILE_BLOCKS     64u        /* of 64 tiles' numbers in a set */
+#define TILE_EMPTY      0u
+#define TILE_ABSENT     1u         /* not of this set */
+#define TILE_HERE       0x8000u    /* then its page in bits 8-11 and its place there */
+#define TILE_WHOLE      0x4000u    /* no hole in it */
+
+#define TEXT_X          320u       /* 512 characters: 256 x 128 pixels */
+#define TEXT_Y          256u
+#define BITMAP_X        320u
+#define BITMAP_Y        0u
+#define BITMAP_WIDTH    164u       /* halfwords: a picture's 320 pixels of 8 bits and what a scroll adds */
+
+#define LEVELS          (2 * VIDEO_MIX_LAYERS + 1)
+#define SPRITES_MOST    256u
+#define CLIPS_MOST      16u
+#define REGIONS_MOST    256u
+
+struct render_counts render_counts;
+uint32_t render_packets[2][PACKET_ROOM];
+uint32_t *packet_at, *packet_end;
+struct strand uploads_strand;
+
+static struct render_made made;
+static struct render_upload uploads[UPLOAD_ROOM];
+static uint32_t frame_number;
+
+/* ---- palettes ---- */
+
+static struct
+{
+	uint16_t of[SLOTS][PALETTES];             /* this frame's, by slot: the GPU's number, 0 not asked for yet */
+	uint16_t asked[3 * 160];                  /* those that are not 0, to clear them */
+	uint32_t asked_count;
+	uint8_t holds[PALETTES];                  /* how the one in VRAM was made: the slot's number then, 0 not at all */
+	uint8_t taken[PALETTES];                  /* by this frame, 0 or the slot + 1 */
+	struct { uint8_t made; bool clear, shadow; const int *offsets; } slot[SLOTS];
+	uint32_t slots;
+	uint8_t set_number[3];
+	uint8_t last_number;
+	int offsets[3][3];
+	uint32_t spare;
+} palettes;
+
+static uint32_t palette_at(uint32_t number, uint32_t *x, uint32_t *y)
+{
+	if (number < PALETTES)
+	{
+		*x = (number & 15u) * 16u;
+		*y = number >> 4;
+	}
+	else
+	{
+		*x = 256u + (number & 3u) * 16u;
+		*y = (number - PALETTES) >> 2;
+	}
+	*y += *y < 32u ? RENDER_HEIGHT : RENDER_PICTURE_Y + RENDER_HEIGHT - 32u;
+	return *y << 6 | *x >> 4;
+}
+
+static uint32_t lit(uint32_t colour, const int *offsets)
+{
+	uint32_t made_of = 0;
+
+	for (uint32_t channel = 0; channel < 3u; channel++)
+	{
+		int value = (int)(colour >> (5u * channel) & 31u) + offsets[channel];
+
+		value = value < 0 ? 0 : value > 31 ? 31 : value;
+		made_of |= (uint32_t)value << (5u * channel);
+	}
+	return made_of;
+}
+
+/* The slot of a set of colour offsets. 'clear': its colours come without bit 15, which a layer over them looks for.
+   'shadow': so too, and the last two pens are the black that halves what is there when it is drawn mixed */
+static uint32_t slot_for(uint32_t set, bool clear, bool shadow)
+{
+	const uint8_t made_as = (uint8_t)(palettes.set_number[set] << 2 | shadow << 1 | clear);
+	uint32_t slot = 0;
+
+	while (slot < palettes.slots && palettes.slot[slot].made != made_as)
+		slot++;
+	if (slot == SLOTS)
+	{
+		render_counts.palette_clash++;
+		return 0;
+	}
+	if (slot == palettes.slots)
+	{
+		palettes.slots++;
+		palettes.slot[slot].made = made_as;
+		palettes.slot[slot].clear = clear;
+		palettes.slot[slot].shadow = shadow;
+		palettes.slot[slot].offsets = palettes.set_number[set] == palettes.set_number[NO_OFFSETS] ? NULL : palettes.offsets[set];
+	}
+	return slot;
+}
+
+uint32_t palette_for(uint32_t slot, uint32_t number)
+{
+	uint32_t x, y, place = number, given;
+	const uint16_t *const from = &video_state.colour[number * 16u];
+	const int *const offsets = palettes.slot[slot].offsets;
+	uint32_t *to;
+
+	if (palettes.of[slot][number])
+		return palettes.of[slot][number];
+	if (palettes.asked_count == sizeof palettes.asked / sizeof palettes.asked[0])
+	{
+		render_counts.list_full++;
+		return palette_at(number, &x, &y);
+	}
+	if (palettes.taken[number])
+	{
+		if (palettes.spare == SPARE_PALETTES)
+			palettes.spare = 0, render_counts.palette_clash++;
+		place = PALETTES + palettes.spare++;
+	}
+	given = palette_at(place, &x, &y);
+	palettes.of[slot][number] = (uint16_t)given;
+	palettes.asked[palettes.asked_count++] = (uint16_t)(slot << 10 | number);
+	if (place == number)
+	{
+		palettes.taken[number] = (uint8_t)(slot + 1u);
+		if (palettes.holds[number] == palettes.slot[slot].made && !video_marks.palettes[number])
+			return given;
+		palettes.holds[number] = palettes.slot[slot].made;
+		video_marks.palettes[number] = 0;
+	}
+	if (!packet_room(12u))
+		return given;
+	to = packet_add(&uploads_strand, 11u);
+	to[0] = GP0_UPLOAD;
+	to[1] = XY(x, y);
+	to[2] = XY(16, 1);
+	for (uint32_t i = 0; i < 8u; i++)
+	{
+		uint32_t both = offsets ? lit(from[2u * i], offsets) | lit(from[2u * i + 1u], offsets) << 16
+			: (from[2u * i] & 0x7FFFu) | (from[2u * i + 1u] & 0x7FFFu) << 16;
+
+		if (!palettes.slot[slot].clear)
+			both |= 0x80008000u;    /* (a black with bit 15 is drawn) */
+		else
+		{
+			/* (without it, the darkest blue has to do for black) */
+			both |= both & 0xFFFFu ? 0u : 0x400u;
+			both |= both >> 16 ? 0u : 0x4000000u;
+		}
+		to[3u + i] = i ? both : both & 0xFFFF0000u;    /* (pen 0 is a hole) */
+	}
+	if (palettes.slot[slot].shadow)
+		to[10] = 0x80008000u;
+	return given;
+}
+
+/* 256 colours: sixteen palettes one after the other, on a line of their own */
+static uint32_t palette_of_256(uint32_t slot, uint32_t first)
+{
+	const uint32_t given = palette_for(slot, first & ~15u);
+	uint32_t before = given;
+
+	if (first & 15u)
+		render_counts.shifted_8bpp++;
+	for (uint32_t i = 1; i < 16u; i++)
+	{
+		const uint32_t next = palette_for(slot, (first & ~15u) + i);
+
+		if (next != before + 1u)
+			render_counts.palette_clash++;
+		before = next;
+	}
+	return given;
+}
+
+/* The colour offsets of this frame: a set whose offsets are those of another is that one, none of them is none */
+static void palettes_start(void)
+{
+	const struct video_mixer *const mixer = &video_state.mixer;
+
+	for (uint32_t i = 0; i < palettes.asked_count; i++)
+	{
+		palettes.of[palettes.asked[i] >> 10][palettes.asked[i] & (PALETTES - 1u)] = 0;
+		palettes.taken[palettes.asked[i] & (PALETTES - 1u)] = 0;
+	}
+	palettes.asked_count = 0;
+	palettes.spare = 0;
+	palettes.slots = 0;
+	for (uint32_t set = 0; set < 2u; set++)
+	{
+		int offsets[3];
+
+		for (uint32_t channel = 0; channel < 3u; channel++)
+			offsets[channel] = (int)((mixer->offset[set][channel] & 63u) ^ 32u) - 32;
+		if (!(offsets[0] | offsets[1] | offsets[2]))
+			palettes.set_number[set] = palettes.set_number[NO_OFFSETS];
+		else if (set == 1u && palettes.set_number[0] != palettes.set_number[NO_OFFSETS]
+			&& memcmp(offsets, palettes.offsets[0], sizeof offsets) == 0)
+			palettes.set_number[1] = palettes.set_number[0];
+		else if (palettes.set_number[set] == palettes.set_number[NO_OFFSETS] || (set == 1u && palettes.set_number[1] == palettes.set_number[0])
+			|| memcmp(offsets, palettes.offsets[set], sizeof offsets) != 0)
+		{
+			if (++palettes.last_number == 64u)
+			{
+				memset(palettes.holds, 0, sizeof palettes.holds);
+				palettes.last_number = 2;
+			}
+			palettes.set_number[set] = palettes.last_number;
+		}
+		memcpy(palettes.offsets[set], offsets, sizeof offsets);
+	}
+}
+
+/* ---- uploads ---- */
+
+bool upload_add(const void *from, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+{
+	if (made.upload_count == UPLOAD_ROOM)
+	{
+		render_counts.uploads_full++;
+		return false;
+	}
+	uploads[made.upload_count++] = (struct render_upload){ from, (uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h };
+	return true;
+}
+
+/* ---- quads ---- */
+
+void quad_add(struct strand *strand, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t page, uint32_t palette,
+	uint32_t blend)
+{
+	uint32_t *to;
+
+	if (u1 < 0)
+	{
+		const int part = x0 + (x1 - x0) * u0 / (u0 + 1);    /* (at the frame's size, all but one column) */
+
+		if (part > x0)
+			quad_add(strand, x0, y0, part, y1, u0, v0, 0, v1, page, palette, blend);
+		x0 = part;
+		u0 = u1 = 0;
+	}
+	if (v1 < 0)
+	{
+		const int part = y0 + (y1 - y0) * v0 / (v0 + 1);
+
+		if (part > y0)
+			quad_add(strand, x0, y0, x1, part, u0, v0, u1, 0, page, palette, blend);
+		y0 = part;
+		v0 = v1 = 0;
+	}
+	if (u1 > 255)
+		u1 = 255;
+	if (v1 > 255)
+		v1 = 255;
+	if (!packet_room(10u))
+		return;
+	to = packet_add(strand, 9u);
+	to[0] = GP0_QUAD | blend;
+	to[1] = XY(x0, y0);
+	to[2] = (uint32_t)u0 | (uint32_t)v0 << 8 | palette << 16;
+	to[3] = XY(x1, y0);
+	to[4] = (uint32_t)u1 | (uint32_t)v0 << 8 | page << 16;
+	to[5] = XY(x0, y1);
+	to[6] = (uint32_t)u0 | (uint32_t)v1 << 8;
+	to[7] = XY(x1, y1);
+	to[8] = (uint32_t)u1 | (uint32_t)v1 << 8;
+}
+
+/* ---- the layers in order ---- */
+
+struct layer
+{
+	uint8_t index;            /* VIDEO_MIX_ */
+	uint8_t priority;
+	uint8_t shift;
+	uint8_t set;
+	uint8_t slot;             /* of palettes */
+	uint8_t blend_layers;     /* what it is mixed with where that is the first under it: 0 when none of it can be */
+	uint16_t blend_groups;
+	uint16_t palette_base;    /* of palettes */
+	uint32_t blend;           /* GP0_BLEND or 0: how it is drawn now */
+};
+
+static struct
+{
+	struct layer layers[VIDEO_MIX_LAYERS];    /* from the top down */
+	int count;
+	struct
+	{
+		uint8_t level;                        /* how many layers are over the group's sprites */
+		uint8_t shift;
+		uint8_t slot;
+		uint16_t palette_base;
+	} group[16];
+	uint32_t group_shift, group_mask, sprite_bits;
+	struct strand levels[LEVELS];             /* 2n: layer n, 2n - 1: the sprites right over it */
+} mix;
+
+static uint32_t offsets_of(bool layer_bit, bool layer_flag)
+{
+	switch ((video_state.mixer.offset_by_flag ? 2 : 0) | (layer_bit ? 1 : 0))
+	{
+		case 1: return 2;
+		case 2: return layer_flag ? 0 : 2;
+		default: return layer_flag ? 0 : 1;
+	}
+}
+
+static const struct { uint8_t shift, mask, base; } groupings[16] = {
+	{ 14, 0x00, 0x01 }, { 14, 0x01, 0x02 }, { 13, 0x03, 0x04 }, { 12, 0x07, 0x08 },
+	{ 14, 0x01, 0x00 }, { 13, 0x03, 0x00 }, { 12, 0x07, 0x00 }, { 11, 0x0f, 0x00 },
+	{ 14, 0x01, 0x00 }, { 13, 0x03, 0x00 }, { 12, 0x07, 0x00 }, { 11, 0x0f, 0x00 },
+	{ 13, 0x01, 0x00 }, { 12, 0x03, 0x00 }, { 11, 0x07, 0x00 }, { 10, 0x0f, 0x00 }
+};
+
+/* (as runtime/src/video_lists.c) */
+static uint16_t groups_blended(uint32_t encoding)
+{
+	const uint32_t bit = 1u << (encoding & 15u);
+
+	switch (encoding >> 4 & 3u)
+	{
+		case 0: return (uint16_t)bit;
+		case 1: return (uint16_t)(bit | (bit - 1u));
+		case 2: return (uint16_t)~(bit - 1u);
+		default: return 0xFFFFu;
+	}
+}
+
+/* A layer that blends does it only where the first thing under it is one of those it blends with; over all else it is as any
+   other. What it blends with is drawn with bit 15 in its pixels, the rest without; then the layer is drawn twice: as it is where
+   there is no bit 15 (which leaves it there), and mixed half and half everywhere, which changes nothing where it is already */
+static bool under_blends(int place, uint32_t bit, uint32_t groups)
+{
+	for (int over = place - 1; over >= 0; over--)
+		if (mix.layers[over].blend_layers)
+			return (mix.layers[over].blend_layers & bit) && (mix.layers[over].blend_groups & groups);
+	return true;
+}
+
+static void find_blends(void)
+{
+	for (int place = 0; place < mix.count; place++)
+	{
+		struct layer *const layer = &mix.layers[place];
+		bool any = false;
+
+		if (!layer->blend_layers)
+			continue;
+		for (int under = place + 1; under < mix.count; under++)
+			any |= layer->blend_layers >> mix.layers[under].index & 1u;
+		if (layer->blend_layers >> VIDEO_MIX_SPRITES & 1u)
+			for (uint32_t group = 0; group <= mix.group_mask; group++)
+				any |= mix.group[group].level > place && (layer->blend_groups >> group & 1u);
+		if (!any)
+			layer->blend_layers = 0;
+	}
+	for (int place = 0; place < mix.count; place++)
+	{
+		struct layer *const layer = &mix.layers[place];
+		bool clear = !under_blends(place, 1u << layer->index, 0xFFFFu);
+
+		if (clear && layer->blend_layers)
+		{
+			render_counts.blend_clash++;
+			clear = false;
+		}
+		layer->slot = (uint8_t)slot_for(layer->set, clear, false);
+	}
+}
+
+static void find_order(bool bitmap_hidden)
+{
+	static const uint8_t layer_of[] = { VIDEO_LAYER_TEXT, 0, 1, 2, 3, VIDEO_LAYER_BITMAP };
+	const struct video_mixer *const mixer = &video_state.mixer;
+	const struct video_settings *const settings = &video_state.settings;
+	const uint32_t grouping = mixer->sprites.grouping;
+
+	mix.count = 0;
+	for (uint32_t index = VIDEO_MIX_TEXT; index <= VIDEO_MIX_BACKDROP; index++)
+	{
+		const bool backdrop = index == VIDEO_MIX_BACKDROP;
+		const struct video_mixing *const mixing = &mixer->layer[backdrop ? 6 : index];
+		struct layer layer;
+		int place;
+
+		if (index == VIDEO_MIX_SPRITES)
+			continue;
+		if (!backdrop)
+		{
+			const struct video_visibility *const seen = &settings->layer[layer_of[index]];
+
+			if (seen->hidden || seen->disabled || mixing->priority == 0 || (index == VIDEO_MIX_PLANE_2 && settings->plane_2_off)
+				|| (index == VIDEO_MIX_PLANE_3 && settings->plane_3_off) || (index == VIDEO_MIX_BITMAP && bitmap_hidden))
+				continue;
+		}
+		layer.index = (uint8_t)index;
+		layer.priority = (uint8_t)(backdrop ? 1u << 3 : (uint32_t)mixing->priority << 3 | (6u - index));
+		layer.palette_base = (uint16_t)(mixing->palette_base << 2);
+		layer.shift = mixing->shift;
+		layer.blend = 0;
+		layer.blend_layers = !backdrop && mixer->blending.on ? mixer->blend[index].layers : 0u;
+		layer.blend_groups = backdrop ? 0u : groups_blended(mixer->blend[index].sprite_groups);
+		layer.set = (uint8_t)(backdrop ? offsets_of(mixer->offset_layer[8], mixer->offset_backdrop_flag)
+			: offsets_of(mixer->offset_layer[index], mixer->blend[index].offset_flag));
+		for (place = mix.count++; place > 0 && mix.layers[place - 1].priority < layer.priority; place--)
+			mix.layers[place] = mix.layers[place - 1];
+		mix.layers[place] = layer;
+	}
+
+	mix.group_shift = groupings[grouping].shift;
+	mix.group_mask = groupings[grouping].mask;
+	mix.sprite_bits = ((1u << mix.group_shift) - 1u) & 0x3FFFu;
+	for (uint32_t group = 0; group <= mix.group_mask; group++)
+	{
+		const struct video_mixing *const mixing = &mixer->group[groupings[grouping].base | group];
+		const uint32_t priority = (uint32_t)mixing->priority << 3 | 7u;
+		int over = 0;
+
+		while (over < mix.count && priority <= mix.layers[over].priority)
+			over++;
+		mix.group[group].level = (uint8_t)over;
+		mix.group[group].shift = mixing->shift;
+		mix.group[group].palette_base = (uint16_t)((mixer->sprites.palette_source != 3 ? mixing->palette_base : mixer->sprites.palette_base) << 2);
+	}
+	find_blends();
+	for (uint32_t group = 0; group <= mix.group_mask; group++)
+		mix.group[group].slot = (uint8_t)slot_for(offsets_of(mixer->offset_layer[6], mixer->sprites.offset_flag),
+			!under_blends(mix.group[group].level, 1u << VIDEO_MIX_SPRITES, 1u << group), false);
+	for (int level = 0; level < 2 * mix.count; level++)
+		strand_start(&mix.levels[level]);
+}
+
+/* ---- the parts of the picture a layer's windows leave ---- */
+
+struct region { int16_t x0, y0, x1, y1; };
+static struct region regions[REGIONS_MOST];
+
+static void region_add(uint32_t *count, int x0, int y0, int x1, int y1)
+{
+	if (x0 >= x1)
+		return;
+	/* (the same columns as a part that ends right above) */
+	for (uint32_t i = *count; i-- > 0u && i + 8u > *count;)
+		if (regions[i].y1 == y0 && regions[i].x0 == x0 && regions[i].x1 == x1)
+		{
+			regions[i].y1 = (int16_t)y1;
+			return;
+		}
+	if (*count == REGIONS_MOST)
+	{
+		render_counts.regions_full++;
+		return;
+	}
+	regions[(*count)++] = (struct region){ (int16_t)x0, (int16_t)y0, (int16_t)x1, (int16_t)y1 };
+}
+
+/* 'selected': the windows that cut the layer. What is in none of them is drawn when 'outside', what is in one when not */
+static uint32_t find_regions(const struct video_visibility *layer, uint32_t selected)
+{
+	const struct video_settings *const settings = &video_state.settings;
+	const bool lines[2] = { settings->lines.line_window[0], settings->lines.line_window[1] };
+	const uint32_t table = (uint32_t)settings->lines.table_block * 0x400u;
+	struct { int left, right, top, bottom; } window[VIDEO_WINDOWS];
+	uint32_t count = 0;
+
+	if (!layer->windowed)
+	{
+		regions[0] = (struct region){ 0, 0, RENDER_WIDTH, RENDER_HEIGHT };
+		return 1;
+	}
+	for (uint32_t i = 0; i < VIDEO_WINDOWS; i++)
+	{
+		const uint16_t *const edge = settings->window[i].edge;
+
+		window[i].left = edge[0] & 0x1FF;
+		window[i].top = edge[1] & 0xFF;
+		window[i].right = (edge[2] & 0x1FF) + 1;
+		window[i].bottom = (edge[3] & 0xFF) + 1;
+	}
+	for (int y = 0, end; y < RENDER_HEIGHT; y = end)
+	{
+		int from[VIDEO_WINDOWS], to[VIDEO_WINDOWS], here = 0, x = 0;
+
+		end = RENDER_HEIGHT;
+		for (uint32_t i = 0; i < VIDEO_WINDOWS; i++)
+		{
+			int left = window[i].left, right = window[i].right, place;
+
+			if (!(selected >> i & 1u))
+				continue;
+			if (y < window[i].top)
+			{
+				end = window[i].top < end ? window[i].top : end;
+				continue;
+			}
+			if (y >= window[i].bottom)
+				continue;
+			end = window[i].bottom < end ? window[i].bottom : end;
+			if ((i == 2u || i == 3u) && lines[i - 2u])
+			{
+				const uint32_t place_of = table + 0x100u * (i - 2u) + (uint32_t)y;
+				const uint32_t first = video_tile_memory_word(place_of), last = video_tile_memory_word(place_of + 0x200u);
+
+				end = y + 1;
+				if (first == 0xFFFFu || last == 0xFFFFu)
+					continue;
+				left = (int)(first & 0x1FFu);
+				right = (int)(last & 0x1FFu) + 1;
+			}
+			right = right > RENDER_WIDTH ? RENDER_WIDTH : right;
+			if (left >= right)
+				continue;
+			for (place = here++; place > 0 && from[place - 1] > left; place--)
+			{
+				from[place] = from[place - 1];
+				to[place] = to[place - 1];
+			}
+			from[place] = left;
+			to[place] = right;
+		}
+		for (int i = 0; i < here; i++)
+		{
+			if (layer->outside)
+				region_add(&count, x, y, from[i], end);
+			else
+				region_add(&count, from[i] > x ? from[i] : x, y, to[i], end);
+			x = to[i] > x ? to[i] : x;
+		}
+		if (layer->outside)
+			region_add(&count, x, y, RENDER_WIDTH, end);
+	}
+	return count;
+}
+
+/* ---- tiles ---- */
+
+static uint8_t tile_block[4u << 7];                    /* by bank and a tile's number / 64: its block of places, 0 none */
+static uint16_t tile_place[TILE_BLOCKS][64];           /* block 0: none of them here */
+
+void render_tiles_set(const uint8_t *file, uint8_t *work)
+{
+	const uint32_t count = *(const uint32_t *)(file + 4);
+	const uint16_t *const numbers = (const uint16_t *)(file + 8);
+	const uint8_t *const kinds = file + 8 + ((count * 2u + 3u) & ~3u);
+	const uint8_t *at = kinds + ((count + 3u) & ~3u);
+	uint32_t blocks = 1, pages = (count + 255u) / 256u;
+
+	memset(tile_block, 0, sizeof tile_block);
+	for (uint32_t i = 0; i < 64u; i++)
+		tile_place[0][i] = TILE_ABSENT;
+	sprites_room_take(TILE_PAGE_X(TILE_PAGES - 1u), TILE_PAGE_Y, TILE_PAGES * 64u, 256u, false);
+	sprites_room_take(TILE_PAGE_X(pages - 1u), TILE_PAGE_Y, pages * 64u, 256u, true);
+	for (uint32_t i = 0; i < count; i++)
+	{
+		const uint32_t block = numbers[i] >> 6;
+
+		if (!tile_block[block])
+		{
+			for (uint32_t other = 0; other < 64u; other++)
+				tile_place[blocks][other] = TILE_ABSENT;
+			tile_block[block] = (uint8_t)blocks++;
+		}
+		tile_place[tile_block[block]][numbers[i] & 63u] = (uint16_t)(kinds[i] & 1u ? TILE_EMPTY : TILE_HERE | i | (kinds[i] & 2u ? TILE_WHOLE : 0u));
+	}
+	/* pieces of 64 tiles, 8 bytes a row one tile under the other: a strip of 4 halfwords x 256 lines holds 16 */
+	for (uint32_t first = 0; first < count; first += 64u)
+	{
+		const uint32_t size = *(const uint32_t *)at, here = count - first < 64u ? count - first : 64u;
+
+		lz4_block_unpack(at + 4, size, work);
+		at += 4u + ((size + 3u) & ~3u);
+		for (uint32_t i = 0; i < here; i++)
+		{
+			const uint32_t place = first + i;
+
+			render_upload_now(work + i * 128u, TILE_PAGE_X(place >> 8) + (place & 15u) * 4u, TILE_PAGE_Y + (place & 0xF0u), 4, 16);
+		}
+	}
+}
+
+/* The cells of a page that are not mirrored, by the page of their texture: a packet for some of them */
+struct page_run
+{
+	struct strand strand;
+	uint32_t *to;
+	uint32_t *head;
+	uint32_t left;       /* words */
+	bool started;
+};
+
+struct plane_draw
+{
+	const struct layer *layer;
+	const uint16_t *resolved;    /* palettes.of the layer's slot */
+	uint32_t bank;               /* of tiles, in blocks of 64 */
+	uint32_t pages[4];           /* the first cell of each */
+	struct strand turned;        /* quads */
+	struct page_run run[TILE_PAGES];
+};
+
+static void run_close(struct page_run *run)
+{
+	if (run->head)
+		*run->head = (*run->head & 0xFFFFFFu) | (PACKET_WORDS - run->left) << 24;
+}
+
+static uint32_t *run_open(struct plane_draw *draw, uint32_t page)
+{
+	struct page_run *const run = &draw->run[page];
+
+	run_close(run);
+	if (!run->started)
+	{
+		run->started = true;
+		strand_start(&run->strand);
+		packet_add(&run->strand, 1u)[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(TILE_PAGE_X(page), TILE_PAGE_Y);
+	}
+	run->to = packet_add(&run->strand, PACKET_WORDS);
+	run->head = run->to - 1;
+	run->left = PACKET_WORDS;
+	return run->to;
+}
+
+static void tile_missing(void)
+{
+	render_counts.tiles_missing++;
+}
+
+/* The cells of the part (x0, y0)-(x1, y1) of the picture, the source's (sx, sy) at its corner. Whole cells may lie over
+   the part's edges where those are the picture's */
+static void plane_cells(struct plane_draw *draw, int x0, int y0, int x1, int y1, uint32_t sx, uint32_t sy)
+{
+	const uint32_t blend = draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift;
+	const uint32_t rect = GP0_RECT_16 | blend;
+
+	for (int y = y0 - (int)(sy & 15u); y < y1; y += 16)
+	{
+		const uint32_t row = (sy + (uint32_t)(y - y0) + 15u) & 0x1F0u;    /* (y - y0 is negative for the first) */
+		const uint32_t *const pages = &draw->pages[row >> 8 << 1];
+		const uint32_t cells = (row >> 4 & 15u) << 5;
+		const bool cut_row = (y < y0 && y0 > 0) || (y + 16 > y1 && y1 < RENDER_HEIGHT);
+		uint32_t column = sx >> 4 & 63u;
+
+		if (!packet_room(22u * 12u))
+			return;
+		for (int x = x0 - (int)(sx & 15u); x < x1; x += 16, column = (column + 1u) & 63u)
+		{
+			const uint32_t cell = video_tile_memory_word(pages[column >> 5] | cells | (column & 31u));
+			const uint32_t tile = cell & 0x1FFFu;
+			const uint32_t place = tile_place[tile_block[draw->bank | tile >> 6]][tile & 63u];
+			uint32_t number, palette, page;
+
+			if (place <= TILE_ABSENT)
+			{
+				if (place == TILE_ABSENT)
+					tile_missing();
+				continue;
+			}
+			number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u);
+			palette = draw->resolved[number];
+			if (!palette)
+				palette = palette_for(draw->layer->slot, number);
+			page = place >> 8 & 15u;
+			if ((cell & 0xC000u) || cut_row || (x < x0 && x0 > 0) || (x + 16 > x1 && x1 < RENDER_WIDTH))
+			{
+				const int left = x < x0 && x0 > 0 ? x0 - x : 0, top = y < y0 && y0 > 0 ? y0 - y : 0;
+				const int right = x + 16 > x1 && x1 < RENDER_WIDTH ? x1 - x : 16, bottom = y + 16 > y1 && y1 < RENDER_HEIGHT ? y1 - y : 16;
+				const int u = (int)(place & 15u) * 16, v = (int)(place & 0xF0u);
+
+				if (!(cell & 0xC000u))
+				{
+					struct page_run *const run = &draw->run[page];
+					uint32_t *const to = run->left >= 4u ? run->to : run_open(draw, page);
+
+					to[0] = GP0_RECT | blend;
+					to[1] = XY(x + left, y + top);
+					to[2] = (uint32_t)(u + left) | (uint32_t)(v + top) << 8 | palette << 16;
+					to[3] = XY(right - left, bottom - top);
+					run->to = to + 4;
+					run->left -= 4;
+					continue;
+				}
+				quad_add(&draw->turned, x + left, y + top, x + right, y + bottom, cell & 0x4000u ? u + 15 - left : u + left,
+					cell & 0x8000u ? v + 15 - top : v + top, cell & 0x4000u ? u + 15 - right : u + right,
+					cell & 0x8000u ? v + 15 - bottom : v + bottom, PAGE_AT(TILE_PAGE_X(page), TILE_PAGE_Y), palette, blend);
+				continue;
+			}
+			{
+				struct page_run *const run = &draw->run[page];
+				uint32_t *const to = run->left >= 3u ? run->to : run_open(draw, page);
+
+				to[0] = rect;
+				to[1] = XY(x, y);
+				to[2] = (place & 15u) << 4 | (place & 0xF0u) << 8 | palette << 16;
+				run->to = to + 3;
+				run->left -= 3;
+			}
+		}
+	}
+}
+
+/* Planes 0 and 1 zoomed: a quad a cell. Screen column x shows the source's (start + x * step) in 12.20 */
+static void plane_zoomed(struct plane_draw *draw, const struct region *part, uint32_t x_start, uint32_t x_step, uint32_t y_start, uint32_t y_step)
+{
+	const uint32_t blend = draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift;
+	int y = part->y0;
+
+	x_start &= (1024u << 20) - 1u;
+	y_start &= (512u << 20) - 1u;
+	while (y < part->y1)
+	{
+		const uint32_t at = y_start + (uint32_t)y * y_step, row = at >> 24 & 31u;
+		int y_end = (int)(((((at >> 24) + 1u) << 24) - y_start + y_step - 1u) / y_step), x = part->x0;
+		const uint32_t v0 = at >> 20 & 15u;
+
+		y_end = y_end > part->y1 ? part->y1 : y_end;
+		if (!packet_room(100u * 12u))
+			return;
+		while (x < part->x1)
+		{
+			const uint32_t from = x_start + (uint32_t)x * x_step, column = from >> 24 & 63u;
+			const uint32_t cell = video_tile_memory_word(draw->pages[(row >> 4 << 1) | column >> 5] | (row & 15u) << 5 | (column & 31u));
+			const uint32_t tile = cell & 0x1FFFu, place = tile_place[tile_block[draw->bank | tile >> 6]][tile & 63u];
+			int x_end = (int)(((((from >> 24) + 1u) << 24) - x_start + x_step - 1u) / x_step);
+
+			x_end = x_end > part->x1 ? part->x1 : x_end;
+			if (place > TILE_ABSENT)
+			{
+				const uint32_t number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u), page = place >> 8 & 15u;
+				const uint32_t u0 = from >> 20 & 15u;
+				uint32_t u1 = u0 + (((uint32_t)(x_end - x) * x_step + 0x80000u) >> 20), v1 = v0 + (((uint32_t)(y_end - y) * y_step + 0x80000u) >> 20);
+				const int u = (int)(place & 15u) * 16, v = (int)(place & 0xF0u);
+
+				u1 = u1 > 16u ? 16u : u1;
+				v1 = v1 > 16u ? 16u : v1;
+				quad_add(&draw->turned, x, y, x_end, y_end, cell & 0x4000u ? u + 15 - (int)u0 : u + (int)u0,
+					cell & 0x8000u ? v + 15 - (int)v0 : v + (int)v0, cell & 0x4000u ? u + 15 - (int)u1 : u + (int)u1,
+					cell & 0x8000u ? v + 15 - (int)v1 : v + (int)v1, PAGE_AT(TILE_PAGE_X(page), TILE_PAGE_Y),
+					palette_for(draw->layer->slot, number), blend);
+			}
+			else if (place == TILE_ABSENT)
+				tile_missing();
+			x = x_end;
+		}
+		y = y_end;
+	}
+}
+
+static int signed_bits(uint32_t value, uint32_t bits)
+{
+	const uint32_t sign = 1u << (bits - 1u);
+
+	return (int)((value & (2u * sign - 1u)) ^ sign) - (int)sign;
+}
+
+static void draw_plane(const struct layer *layer, struct strand *strand)
+{
+	static struct plane_draw draw;
+	const struct video_settings *const settings = &video_state.settings;
+	const uint32_t number = layer->index - VIDEO_MIX_PLANE_0;
+	const struct video_plane *const plane = &settings->plane[number];
+	const uint32_t parts = find_regions(&settings->layer[number], plane->windows_selected);
+
+	memset(&draw, 0, sizeof draw);
+	if (!packet_room(TILE_PAGES * 20u))
+		return;
+	draw.layer = layer;
+	draw.resolved = palettes.of[layer->slot];
+	draw.bank = ((settings->external_bank & 1u) << 1 | (settings->tile_bank ? 1u : 0u)) << 7;
+	for (uint32_t i = 0; i < 4u; i++)
+		draw.pages[i] = (uint32_t)plane->pages[i] << 9;
+	strand_start(&draw.turned);
+	if (plane->flip)
+		render_counts.plane_flipped++;
+
+	if (number < 2u)
+	{
+		uint32_t x_zoom = plane->zoom_x & 0xFFFu, y_zoom = settings->zoom_y_apart ? plane->zoom_y & 0xFFFu : x_zoom;
+		uint32_t x_step, y_step, x_start, y_start;
+
+		x_zoom = x_zoom < 0x80u ? 0x80u : x_zoom;
+		y_zoom = y_zoom < 0x80u ? 0x80u : y_zoom;
+		x_step = x_zoom == 0x200u ? 1u << 20 : (0x200u << 20) / x_zoom;
+		y_step = y_zoom == 0x200u ? 1u << 20 : (0x200u << 20) / y_zoom;
+		x_start = ((plane->scroll_x & 0x3FFu) << 20) + ((uint32_t)(plane->scroll_x_fraction & 0xFF00u) << 4);
+		y_start = ((plane->scroll_y & 0x1FFu) << 20) + ((uint32_t)(plane->scroll_y_fraction & 0xFE00u) << 4);
+		x_start -= (uint32_t)signed_bits(plane->center_x, x_zoom != 0x200u ? 10u : 9u) * x_step;
+		y_start -= (uint32_t)signed_bits(plane->center_y, y_zoom != 0x200u ? 10u : 9u) * y_step;
+		for (uint32_t i = 0; i < parts; i++)
+			if (x_zoom == 0x200u && y_zoom == 0x200u)
+				plane_cells(&draw, regions[i].x0, regions[i].y0, regions[i].x1, regions[i].y1, (x_start >> 20) + (uint32_t)regions[i].x0,
+					(y_start >> 20) + (uint32_t)regions[i].y0);
+			else
+				plane_zoomed(&draw, &regions[i], x_start, x_step, y_start, y_step);
+	}
+	else
+	{
+		const uint32_t table = (uint32_t)settings->lines.table_block * 0x400u + 0x100u * (number - 2u);
+		const bool line_windows = settings->lines.line_window[number - 2u];
+		const bool row_scroll = settings->lines.row_scroll[number - 2u] && !line_windows;
+		const bool row_select = settings->lines.row_select[number - 2u] && !line_windows;
+		const uint32_t x_scroll = (plane->scroll_x & 0x3FFu) - (plane->center_x & 0x1FFu), y_scroll = plane->scroll_y & 0x1FFu;
+
+		for (uint32_t i = 0; i < parts; i++)
+			for (int y = regions[i].y0, end; y < regions[i].y1; y = end)
+			{
+				uint32_t sx = x_scroll, sy = y_scroll + (uint32_t)y;
+
+				end = regions[i].y1;
+				if (row_scroll || row_select)
+				{
+					const uint32_t scroll = video_tile_memory_word(table + (uint32_t)y) & 0x3FFu;
+					const uint32_t select = video_tile_memory_word(table + 0x200u + (uint32_t)y);
+
+					/* (the lines that go on as this one) */
+					for (end = y + 1; end < regions[i].y1; end++)
+						if ((row_scroll && (video_tile_memory_word(table + (uint32_t)end) & 0x3FFu) != scroll)
+							|| (row_select && ((video_tile_memory_word(table + 0x200u + (uint32_t)end) - select - (uint32_t)(end - y)) & 0x1FFu)))
+							break;
+					sx += row_scroll ? scroll : 0u;
+					sy = row_select ? y_scroll + select : sy;
+				}
+				plane_cells(&draw, regions[i].x0, y, regions[i].x1, end, sx + (uint32_t)regions[i].x0, sy);
+			}
+	}
+	strand_join(strand, &draw.turned);
+	for (uint32_t page = 0; page < TILE_PAGES; page++)
+	{
+		struct page_run *const run = &draw.run[page];
+
+		if (!run->started)
+			continue;
+		run_close(run);
+		strand_join(strand, &run->strand);
+	}
+}
+
+/* ---- characters ---- */
+
+static uint8_t character_known[512];    /* 0 not looked at, 1 blank, 2 in VRAM */
+static uint32_t character_bank;
+
+static uint32_t character_look(uint32_t character)
+{
+	const uint32_t first = (character_bank << 9 | character) * 16u;
+	uint32_t any = 0, words[8];
+	uint32_t *to;
+
+	video_marks.cells[first >> 4] &= (uint8_t)~VIDEO_MARK_TEXT;
+	/* (the high nibble of a byte is the left pixel, on the PS1 the low one) */
+	for (uint32_t i = 0; i < 8u; i++)
+	{
+		const uint32_t word = video_tile_memory_word(first + 2u * i) | (uint32_t)video_tile_memory_word(first + 2u * i + 1u) << 16;
+
+		words[i] = (word >> 4 & 0x0F0F0F0Fu) | (word & 0x0F0F0F0Fu) << 4;
+		any |= word;
+	}
+	if (any && packet_room(12u))
+	{
+		to = packet_add(&uploads_strand, 11u);
+		to[0] = GP0_UPLOAD;
+		to[1] = XY(TEXT_X + (character & 31u) * 2u, TEXT_Y + (character >> 5) * 8u);
+		to[2] = XY(2, 8);
+		memcpy(&to[3], words, sizeof words);
+	}
+	return character_known[character] = any ? 2 : 1;
+}
+
+static void draw_text(const struct layer *layer, struct strand *strand)
+{
+	const uint32_t bank = video_state.settings.text.font_bank;
+	const uint32_t page = (uint32_t)video_state.settings.text.page << 11;
+	uint32_t *to = NULL, *head = NULL, left = 0;
+
+	if (bank != character_bank)
+	{
+		character_bank = bank;
+		memset(character_known, 0, sizeof character_known);
+	}
+	if (!packet_room(4u))
+		return;
+	packet_add(strand, 1u)[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(TEXT_X, TEXT_Y);
+	for (uint32_t y = 0; y < RENDER_HEIGHT / 8u; y++)
+	{
+		if (!packet_room(40u * 12u))
+			break;
+		for (uint32_t x = 0; x < RENDER_WIDTH / 8u; x++)
+		{
+			const uint32_t cell = video_tile_memory_word(page | y << 6 | x), character = cell & 0x1FFu;
+			uint32_t known = character_known[character];
+
+			if (!known || (video_marks.cells[bank << 9 | character] & VIDEO_MARK_TEXT))
+				known = character_look(character);
+			if (known == 1u)
+				continue;
+			if (!left)
+			{
+				to = packet_add(strand, 15u);
+				head = to - 1;
+				left = 5;
+			}
+			to[0] = GP0_RECT_8 | layer->blend;
+			to[1] = XY(x * 8u, y * 8u);
+			to[2] = (character & 31u) << 3 | (character >> 5) << 11
+				| palette_for(layer->slot, (layer->palette_base + ((cell >> 9) >> layer->shift)) & (PALETTES - 1u)) << 16;
+			to += 3;
+			left--;
+		}
+	}
+	if (left)
+		*head = (*head & 0xFFFFFFu) | (15u - 3u * left) << 24;
+}
+
+/* ---- the bitmap ---- */
+
+#define BANDS         (RENDER_HEIGHT / 16)
+#define BITMAP_BLOCK  32    /* pixels: what is drawn of a band goes by these */
+
+static struct
+{
+	bool taken;                      /* its place in VRAM is not the sprites' */
+	bool bits8;
+	uint32_t x_scroll, y_scroll;     /* of what is in VRAM */
+	uint16_t drawn[RENDER_HEIGHT];   /* by row: the blocks with something in them */
+} bitmap;
+
+static void bitmap_read(bool all, bool bits8, uint32_t x_scroll, uint32_t y_scroll)
+{
+	const uint32_t row_words = bits8 ? 256u : 128u, in_word = bits8 ? 2u : 4u;
+	const uint32_t first = x_scroll / in_word, words = (RENDER_WIDTH + (x_scroll & (in_word - 1u)) + in_word - 1u) / in_word;
+	const uint32_t rows = bits8 ? 0xFFu : 0x1FFu;
+
+	for (uint32_t y = 0; y < RENDER_HEIGHT; y++)
+	{
+		const uint32_t start = ((y + y_scroll) & rows) * row_words;
+		uint8_t *const marks = &video_marks.cells[start >> 4];
+		uint32_t changed = all, blocks = 0;
+
+		for (uint32_t i = 0; i < row_words / 16u; i++)
+			if (marks[i] & VIDEO_MARK_BITMAP)
+			{
+				marks[i] &= (uint8_t)~VIDEO_MARK_BITMAP;
+				changed = 1;
+			}
+		if (!changed)
+			continue;
+		for (uint32_t x = 0; x < words; x++)
+			if (video_tile_memory_word(start + ((first + x) & (row_words - 1u))))
+			{
+				blocks |= 1u << (x * in_word / BITMAP_BLOCK);
+				x |= BITMAP_BLOCK / in_word - 1u;
+			}
+		bitmap.drawn[y] = (uint16_t)blocks;
+		if (!blocks)
+			continue;
+#ifdef SEGASONIC_VIDEO_PACKED
+		{
+			const uint32_t until = first + words <= row_words ? words : row_words - first;
+
+			upload_add(&video_state.word[start + first], BITMAP_X, BITMAP_Y + y, until, 1);
+			if (until < words)
+				upload_add(&video_state.word[start], BITMAP_X + until, BITMAP_Y + y, words - until, 1);
+		}
+#else
+		{
+			static uint16_t copies[RENDER_HEIGHT][BITMAP_WIDTH];
+
+			for (uint32_t x = 0; x < words; x++)
+				copies[y][x] = video_tile_memory_word(start + ((first + x) & (row_words - 1u)));
+			upload_add(copies[y], BITMAP_X, BITMAP_Y + y, words, 1);
+		}
+#endif
+	}
+}
+
+static void bitmap_rect(struct strand *strand, const struct layer *layer, int x, int y, int w, int h, uint32_t palette)
+{
+	const bool bits8 = bitmap.bits8;
+	const uint32_t in_word = bits8 ? 2u : 4u;
+
+	/* (by texture pages of 256 pixels) */
+	for (uint32_t u = (uint32_t)x + (bitmap.x_scroll & (in_word - 1u)); w > 0;)
+	{
+		const int here = w < (int)(256u - (u & 255u)) ? w : (int)(256u - (u & 255u));
+		uint32_t *to;
+
+		if (!packet_room(6u))
+			return;
+		to = packet_add(strand, 5u);
+		to[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(BITMAP_X + (u >> 8) * (256u / in_word), BITMAP_Y) | (bits8 ? PAGE_8BPP : 0u);
+		to[1] = GP0_RECT | layer->blend;
+		to[2] = XY(x, y);
+		to[3] = (u & 255u) | (BITMAP_Y + (uint32_t)y) << 8 | palette << 16;
+		to[4] = XY(here, h);
+		x += here;
+		u += (uint32_t)here;
+		w -= here;
+	}
+}
+
+static void draw_bitmap(const struct layer *layer, struct strand *strand)
+{
+	const struct video_settings *const settings = &video_state.settings;
+	const bool bits8 = settings->bitmap_8bpp;
+	const uint32_t x_scroll = settings->bitmap.scroll_x & 0x1FFu, y_scroll = settings->bitmap.scroll_y & (bits8 ? 0xFFu : 0x1FFu);
+	const uint32_t colour = ((uint32_t)settings->bitmap.palette << 4 & 0x1FF0u) >> 4;
+	const bool all = !bitmap.taken || bitmap.bits8 != bits8 || bitmap.x_scroll != x_scroll || bitmap.y_scroll != y_scroll;
+	const uint32_t parts = find_regions(&settings->layer[VIDEO_LAYER_BITMAP], 0x10u);
+	uint32_t palette = 0;
+
+	if (all)
+	{
+		if (!bitmap.taken)
+			sprites_room_take(BITMAP_X, BITMAP_Y, BITMAP_WIDTH, RENDER_HEIGHT, true);
+		bitmap.taken = true;
+		bitmap.bits8 = bits8;
+		bitmap.x_scroll = x_scroll;
+		bitmap.y_scroll = y_scroll;
+	}
+	bitmap_read(all, bits8, x_scroll, y_scroll);
+	for (uint32_t part = 0; part < parts; part++)
+		for (int y = regions[part].y0, end; y < regions[part].y1; y = end)
+		{
+			uint32_t blocks = 0;
+
+			end = (y | 15) + 1 < regions[part].y1 ? (y | 15) + 1 : regions[part].y1;
+			for (int row = y; row < end; row++)
+				blocks |= bitmap.drawn[row];
+			for (int x = regions[part].x0; x < regions[part].x1;)
+			{
+				const int block = x / BITMAP_BLOCK;
+				int to = (block + 1) * BITMAP_BLOCK;
+
+				/* (a scrolled one's blocks begin some pixels before the picture's) */
+				if (blocks >> block & 3u)
+				{
+					while (to < regions[part].x1 && (blocks >> (to / BITMAP_BLOCK) & 3u))
+						to += BITMAP_BLOCK;
+					to = to < regions[part].x1 ? to : regions[part].x1;
+					if (!palette)
+						palette = bits8 ? palette_of_256(layer->slot, (layer->palette_base + ((colour & ~15u) >> layer->shift)) & (PALETTES - 1u))
+							: palette_for(layer->slot, (layer->palette_base + (colour >> layer->shift)) & (PALETTES - 1u));
+					bitmap_rect(strand, layer, x, y, to - x, end - y, palette);
+				}
+				x = to;
+			}
+		}
+}
+
+/* ---- sprites ---- */
+
+struct sprite
+{
+	uint32_t address;
+	int16_t x, y;             /* its left and top on the screen */
+	uint16_t w, h;            /* there */
+	uint16_t source_w, source_h;
+	uint16_t colour;
+	uint8_t flags;            /* SPRITE_ */
+	uint8_t flip;             /* bit 0: left to right, bit 1: top to bottom */
+	uint8_t clip;
+};
+
+static struct sprite_list
+{
+	uint32_t count, clips;
+	struct sprite sprite[SPRITES_MOST];
+	struct region clip[CLIPS_MOST];    /* 0: the picture */
+} lists[2];
+static uint32_t shown;    /* the list the next picture shows; the other went out last */
+
+static void take_sprite(struct sprite_list *list, const union video_list_entry *entry, int x_offset, int y_offset)
+{
+	const uint32_t flags = entry->control;
+	const uint32_t h = entry->height & 0x3FFu, w = entry->width & 0x3FFu;
+	const bool bits8 = flags & 0x200u;
+	struct sprite *const sprite = &list->sprite[list->count];
+	const struct region *const clip = &list->clip[list->clips - 1u];
+	const uint32_t source_words = bits8 ? entry->source_size & 0x3Fu : entry->source_size >> 1 & 0x3Fu;
+	int x, y;
+
+	if (flags & 0x2000u)
+		render_counts.indirect++;
+	if (flags & 0x400u)
+		render_counts.from_ram++;
+	if ((flags & 0x800u) && video_state.sprites_shown.shadows)
+		render_counts.shadows++;
+	if (!source_words || !(entry->source_size >> 8) || !w || !h || (flags & 0x2400u))
+		return;
+	x = signed_bits(entry->x, 12u) + (flags & 0x10u ? x_offset : 0);
+	y = signed_bits(entry->y, 12u) + (flags & 0x20u ? y_offset : 0);
+	switch (flags & 3u)
+	{
+		case 0:
+		case 3: x -= (int)(w - 1u) / 2; break;
+		case 1: x -= (int)w - 1; break;
+		default: break;
+	}
+	switch (flags >> 2 & 3u)
+	{
+		case 0:
+		case 3: y -= (int)(h - 1u) / 2; break;
+		case 1: y -= (int)h - 1; break;
+		default: break;
+	}
+	if (x >= clip->x1 || y >= clip->y1 || x + (int)w <= clip->x0 || y + (int)h <= clip->y0)
+		return;
+	if (list->count == SPRITES_MOST)
+	{
+		render_counts.list_full++;
+		return;
+	}
+	list->count++;
+	sprite->address = entry->pixels | (uint32_t)(entry->height & 0xF000u) << 4 | ((entry->width >> 11 & 1u) | (entry->width >> 13 & 2u)) << 20;
+	sprite->x = (int16_t)x;
+	sprite->y = (int16_t)y;
+	sprite->w = (uint16_t)w;
+	sprite->h = (uint16_t)h;
+	sprite->source_w = (uint16_t)(source_words * (bits8 ? 4u : 8u));
+	sprite->source_h = (uint16_t)(entry->source_size >> 8);
+	sprite->colour = (uint16_t)(entry->palette & (bits8 ? 0x7F00u : 0x7FF0u));
+	sprite->flags = (uint8_t)((bits8 ? SPRITE_BITS8 : 0u) | (flags & 0x100u ? SPRITE_OPAQUE : 0u));
+	sprite->flip = (uint8_t)(flags >> 6 & 3u);
+	sprite->clip = (uint8_t)(list->clips - 1u);
+}
+
+/* (as video_sprite_list_draws, runtime/src/video_lists.c) */
+void render_sprites_due(void)
+{
+	struct sprite_list *const list = &lists[shown];
+	int x_offset = 0, y_offset = 0;
+	uint32_t number = 0;
+
+	shown ^= 1u;
+	video_state.sprites_shown = video_state.settings.sprites;
+	if (video_state.sprites_shown.flip)
+		render_counts.flipped_screen++;
+	list->count = 0;
+	list->clips = 1;
+	list->clip[0] = (struct region){ 0, 0, RENDER_WIDTH, RENDER_HEIGHT };
+	for (uint32_t entries = 0; entries < 1024u; entries++)
+	{
+		const union video_list_entry *const entry = video_list_kept(number);
+		uint32_t command;
+
+		if (!entry)
+			return;
+		command = entry->control;
+		switch (command >> 14)
+		{
+			case 0:
+				take_sprite(list, entry, x_offset, y_offset);
+				number += (command & 0x3000u) == 0x3000u ? 3u : 1u;
+				break;
+			case 1:
+				if (command & 0x1000u)
+				{
+					struct region clip = { (int16_t)signed_bits(entry->word[2], 12u), (int16_t)signed_bits(command, 12u),
+						(int16_t)(signed_bits(entry->word[3], 12u) + 1), (int16_t)(signed_bits(entry->word[1], 12u) + 1) };
+
+					clip.x0 = clip.x0 < 0 ? 0 : clip.x0;
+					clip.y0 = clip.y0 < 0 ? 0 : clip.y0;
+					clip.x1 = clip.x1 > RENDER_WIDTH ? RENDER_WIDTH : clip.x1;
+					clip.y1 = clip.y1 > RENDER_HEIGHT ? RENDER_HEIGHT : clip.y1;
+					if (list->clips == CLIPS_MOST)
+						render_counts.clips_full++;
+					else
+						list->clip[list->clips++] = clip;
+				}
+				if ((command & 0x2000u) && signed_bits(entry->word[7], 12u) >= signed_bits(entry->word[6], 12u)
+					&& signed_bits(entry->word[5], 12u) >= signed_bits(entry->word[4], 12u))
+					render_counts.outside++;
+				number++;
+				break;
+			case 2:
+				if (command & 0x2000u)
+				{
+					y_offset = signed_bits(entry->word[1], 12u);
+					x_offset = signed_bits(entry->word[2], 12u);
+				}
+				number = command & 0x1FFFu;
+				break;
+			default:
+				return;
+		}
+	}
+}
+
+/* where source pixel 'at' of 'source' begins on a screen length of 'screen' */
+static int scaled(uint32_t at, uint32_t screen, uint32_t source)
+{
+	return (int)((at * screen + source - 1u) / source);
+}
+
+/* The arcade puts the sprites one over the other whatever their groups: a later one of a lower priority leaves nothing of
+   an earlier one of a higher where both are. Here that is seen to when they are one frame at one place, as the game does
+   it (the ice pillars) */
+static bool sprite_replaced(const struct sprite_list *list, const struct sprite *sprite)
+{
+	const struct sprite *const next = sprite + 1;
+
+	return next < list->sprite + list->count && next->address == sprite->address && next->x == sprite->x && next->y == sprite->y
+		&& next->w == sprite->w && next->h == sprite->h && next->flags == sprite->flags && next->flip == sprite->flip && next->clip == sprite->clip;
+}
+
+static void draw_sprite(const struct sprite_list *list, const struct sprite *sprite, uint32_t picture_y)
+{
+	const uint32_t group = (uint32_t)(sprite->colour | 0x8000u) >> mix.group_shift & mix.group_mask;
+	const uint32_t level = mix.group[group].level;
+	const uint32_t number = (mix.group[group].palette_base + ((sprite->colour & mix.sprite_bits) >> mix.group[group].shift >> 4)) & (PALETTES - 1u);
+	const struct region *const clip = &list->clip[sprite->clip];
+	const struct sprite_frame *frame;
+	struct strand *strand;
+	uint32_t palette, blend = 0;
+	bool cut = false;
+
+	/* (under the backdrop: not seen) */
+	if (level >= (uint32_t)mix.count)
+		return;
+	frame = sprite_frame_get(sprite->address, sprite->flags, false);
+	if (!frame || !frame->pieces)
+		return;
+	strand = &mix.levels[2u * level + 1u];
+	/* (pens 14 and 15 of the last palette of all darken what is under the sprite) */
+	if ((sprite->colour & mix.sprite_bits) >> 4 == mix.sprite_bits >> 4 && !(sprite->flags & SPRITE_BITS8))
+	{
+		palette = palette_for(slot_for(offsets_of(video_state.mixer.offset_layer[6], video_state.mixer.sprites.offset_flag), true, true), number);
+		blend = GP0_BLEND;
+	}
+	else
+		palette = sprite->flags & SPRITE_BITS8 ? palette_of_256(mix.group[group].slot, number) : palette_for(mix.group[group].slot, number);
+	if (sprite->clip && (sprite->x < clip->x0 || sprite->y < clip->y0 || sprite->x + sprite->w > clip->x1 || sprite->y + sprite->h > clip->y1))
+	{
+		uint32_t *to;
+
+		if (!packet_room(6u))
+			return;
+		cut = true;
+		to = packet_add(strand, 2u);
+		to[0] = GP0_AREA_START | (uint32_t)clip->x0 | (picture_y + (uint32_t)clip->y0) << 10;
+		to[1] = GP0_AREA_END | (uint32_t)(clip->x1 - 1) | (picture_y + (uint32_t)clip->y1 - 1u) << 10;
+	}
+	for (uint32_t i = 0; i < frame->pieces; i++)
+	{
+		const struct sprite_piece *const piece = &frame->piece[i];
+		const uint32_t left = frame->x + piece->x * 8u, top = frame->y + piece->y * 8u, w = piece->w + 1u, h = piece->h + 1u;
+		int x0 = (int)left, y0 = (int)top, x1 = (int)(left + w), y1 = (int)(top + h);
+		const bool plain = sprite->w == sprite->source_w && sprite->h == sprite->source_h;
+
+		if (!plain)
+		{
+			x0 = scaled(left, sprite->w, sprite->source_w);
+			x1 = scaled(left + w, sprite->w, sprite->source_w);
+			y0 = scaled(top, sprite->h, sprite->source_h);
+			y1 = scaled(top + h, sprite->h, sprite->source_h);
+			if (x0 == x1 || y0 == y1)
+				continue;
+		}
+		if (plain && !sprite->flip)
+		{
+			uint32_t *to;
+
+			if (!packet_room(6u))
+				return;
+			to = packet_add(strand, 5u);
+			to[0] = GP0_PAGE | PAGE_KEEP | piece->page;
+			to[1] = GP0_RECT | blend;
+			to[2] = XY(sprite->x + x0, sprite->y + y0);
+			to[3] = piece->u | (uint32_t)piece->v << 8 | palette << 16;
+			to[4] = XY(w, h);
+			continue;
+		}
+		{
+			const bool mirror = sprite->flip & 1u, over = sprite->flip & 2u;
+			const int u = piece->u, v = piece->v;
+
+			quad_add(strand, sprite->x + (mirror ? sprite->w - x1 : x0), sprite->y + (over ? sprite->h - y1 : y0),
+				sprite->x + (mirror ? sprite->w - x0 : x1), sprite->y + (over ? sprite->h - y0 : y1), mirror ? u + (int)w - 1 : u,
+				over ? v + (int)h - 1 : v, mirror ? u - 1 : u + (int)w, over ? v - 1 : v + (int)h, piece->page, palette, blend);
+		}
+	}
+	if (cut && packet_room(3u))
+	{
+		uint32_t *const to = packet_add(strand, 2u);
+
+		to[0] = GP0_AREA_START | picture_y << 10;
+		to[1] = GP0_AREA_END | (RENDER_WIDTH - 1u) | (picture_y + RENDER_HEIGHT - 1u) << 10;
+	}
+}
+
+/* ---- the picture ---- */
+
+void render_power_on(void)
+{
+	memset(&palettes, 0, sizeof palettes);
+	palettes.set_number[0] = palettes.set_number[1] = palettes.set_number[NO_OFFSETS] = palettes.last_number = 1;
+	memset(&bitmap, 0, sizeof bitmap);
+	memset(lists, 0, sizeof lists);
+	memset(character_known, 0, sizeof character_known);
+	memset(tile_block, 0, sizeof tile_block);
+	for (uint32_t i = 0; i < 64u; i++)
+		tile_place[0][i] = TILE_ABSENT;
+	character_bank = 0;
+	frame_number = 1;
+	shown = 0;
+	sprites_power_on();
+	sprites_room_take(RENDER_WIDTH, 0, 704, 512, false);
+	sprites_room_take(TEXT_X, TEXT_Y, 64, 128, true);
+}
+
+static void fill(struct strand *strand, uint32_t colour, uint32_t y, uint32_t h)
+{
+	uint32_t *const to = packet_add(strand, 3u);
+
+	to[0] = GP0_FILL | (colour & 31u) << 3 | (colour >> 5 & 31u) << 11 | (colour >> 10 & 31u) << 19;
+	to[1] = XY(0, y);
+	to[2] = XY(RENDER_WIDTH, h);
+}
+
+static void draw_backdrop(const struct layer *layer, struct strand *strand, uint32_t picture_y)
+{
+	const struct video_settings *const settings = &video_state.settings;
+	const uint32_t bank = (uint32_t)settings->backdrop.bank << 9;
+	uint32_t before = ~0u, from = 0;
+
+	for (uint32_t y = 0; y <= RENDER_HEIGHT; y++)
+	{
+		const uint32_t pixel = bank + (settings->backdrop.per_line ? (settings->backdrop.first + y) & 0x1FFu : 0u);
+		const uint32_t colour = y == RENDER_HEIGHT ? ~0u : lit(video_state.colour[(layer->palette_base * 16u + (pixel >> layer->shift & 0xFFF0u)
+			+ (pixel & 15u)) & 0x3FFFu], palettes.offsets[layer->set]);
+
+		if (y && colour != before && packet_room(4u))
+		{
+			fill(strand, before, picture_y + from, y - from);
+			from = y;
+		}
+		before = colour;
+		if (!settings->backdrop.per_line && y == 0u)
+			y = RENDER_HEIGHT - 1u;
+	}
+}
+
+static void draw_layer(const struct layer *layer, struct strand *strand)
+{
+	switch (layer->index)
+	{
+		case VIDEO_MIX_TEXT: draw_text(layer, strand); break;
+		case VIDEO_MIX_BITMAP: draw_bitmap(layer, strand); break;
+		default: draw_plane(layer, strand); break;
+	}
+}
+
+void render_picture(int picture, bool bitmap_hidden)
+{
+	const struct sprite_list *const list = &lists[shown], *const next = &lists[shown ^ 1u];
+	const uint32_t picture_y = picture ? RENDER_PICTURE_Y : 0u;
+	uint32_t *const start = render_packets[picture];
+	struct strand all;
+	uint32_t *to;
+
+	packet_at = start;
+	packet_end = start + PACKET_ROOM - 64u;
+	made.upload_count = 0;
+	made.uploads = uploads;
+	frame_number++;
+	strand_start(&uploads_strand);
+	strand_start(&all);
+	to = packet_add(&all, 7u);
+	to[0] = GP0_FLUSH;
+	to[1] = 0xE2000000u;
+	to[2] = GP0_AREA_START | picture_y << 10;
+	to[3] = GP0_AREA_END | (RENDER_WIDTH - 1u) | (picture_y + RENDER_HEIGHT - 1u) << 10;
+	to[4] = GP0_OFFSET | picture_y << 11;
+	to[5] = GP0_MASK;
+	to[6] = 0;
+	sprites_frame_start(frame_number);
+	if (!video_state.settings.display_on)
+		fill(&all, 0, picture_y, RENDER_HEIGHT);
+	else
+	{
+		if (video_state.settings.screen_flip)
+			render_counts.flipped_screen++;
+		if (video_state.settings.wide)
+			render_counts.wide++;
+		palettes_start();
+		find_order(bitmap_hidden);
+		if (bitmap.taken)
+		{
+			bool drawn = false;
+
+			for (int i = 0; i < mix.count; i++)
+				drawn |= mix.layers[i].index == VIDEO_MIX_BITMAP;
+			if (!drawn)
+			{
+				bitmap.taken = false;
+				sprites_room_take(BITMAP_X, BITMAP_Y, BITMAP_WIDTH, RENDER_HEIGHT, false);
+			}
+		}
+		for (int i = mix.count - 1; i >= 0; i--)
+		{
+			struct strand *const strand = &mix.levels[2 * i];
+			struct layer *const layer = &mix.layers[i];
+
+			if (layer->index == VIDEO_MIX_BACKDROP)
+				draw_backdrop(layer, strand, picture_y);
+			else if (!layer->blend_layers)
+				draw_layer(layer, strand);
+			else if (packet_room(6u))
+			{
+				packet_add(strand, 1u)[0] = GP0_MASK | 2u;
+				draw_layer(layer, strand);
+				packet_add(strand, 1u)[0] = GP0_MASK;
+				layer->blend = GP0_BLEND;
+				draw_layer(layer, strand);
+			}
+		}
+		for (uint32_t i = 0; i < list->count; i++)
+			if (!sprite_replaced(list, &list->sprite[i]))
+				draw_sprite(list, &list->sprite[i], picture_y);
+		for (int i = mix.count - 1; i >= 0; i--)
+		{
+			strand_join(&all, &mix.levels[2 * i]);
+			strand_join(&all, &mix.levels[2 * i + 1]);
+		}
+		/* the list that went out last is the next picture's: what it needs may go now */
+		for (uint32_t i = 0; i < next->count; i++)
+			sprite_frame_get(next->sprite[i].address, next->sprite[i].flags, true);
+	}
+	strand_join(&uploads_strand, &all);
+	*uploads_strand.last |= 0xFFFFFFu;
+	made.list = uploads_strand.first;
+	made.words = (uint32_t)(packet_at - start);
+}
+
+const struct render_made *render_taken(void)
+{
+	return &made;
+}

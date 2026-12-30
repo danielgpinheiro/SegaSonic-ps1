@@ -13,6 +13,8 @@
 #include <string.h>
 
 #define TILES 0x200000u
+#define PIECE_BYTES 120u    /* sprites.py's */
+#define PIECE_ROWS  240u
 
 struct entry { uint32_t address; uint8_t words, rows, flags, unused; uint32_t place; uint16_t packed, x, y, width, height, end; };
 
@@ -34,6 +36,15 @@ static uint8_t *load(const char *path, size_t *size)
 		exit(2);
 	fclose(file);
 	return data;
+}
+
+/* where the byte 'x' of row 'y' is: pieces from the left, then down, a piece's rows together */
+static uint32_t place_of(uint32_t x, uint32_t y, uint32_t stride, uint32_t height)
+{
+	const uint32_t left = x - x % PIECE_BYTES, top = y - y % PIECE_ROWS;
+	const uint32_t wide = stride - left < PIECE_BYTES ? stride - left : PIECE_BYTES, high = height - top < PIECE_ROWS ? height - top : PIECE_ROWS;
+
+	return top * stride + left * high + (y - top) * wide + (x - left);
 }
 
 /* the pen the original draws at each column of a row, 0 where it draws none */
@@ -108,9 +119,9 @@ int main(int argc, char **argv)
 				if (x >= one.x && x < (uint32_t)one.x + one.width && y >= one.y && y < (uint32_t)one.y + one.height)
 				{
 					const uint32_t across = x - one.x;
-					const uint8_t *const row = pixels + (y - one.y) * stride;
 
-					have = one.flags & 1u ? row[across] : row[across / 2u] >> (across & 1u ? 4 : 0) & 15u;
+					have = one.flags & 1u ? pixels[place_of(across, y - one.y, stride, one.height)]
+						: pixels[place_of(across / 2u, y - one.y, stride, one.height)] >> (across & 1u ? 4 : 0) & 15u;
 				}
 				drawn += wanted != 0u;
 				if (wanted != have)

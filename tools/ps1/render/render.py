@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Draws the scripts' frames with the PS1's renderer on the host (a model of the GPU) beside the game's own picture, and says how
+far apart they are and what they cost.
+  render.py [SCRIPT ...]                   a line a script, then the frames furthest apart
+  render.py --by-stage [SCRIPT ...]        the same by stage
+  render.py --show SCRIPT FRAME [FRAME ...]  PNGs in build/ps1render: the game's picture, the PS1's, where they differ, VRAM
+Uses the binary scripts of make test-home and the data of make ps1-data. The pictures are the game's: they stay in build/."""
+import argparse
+import struct
+import subprocess
+import sys
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[3]
+TOOL = ROOT / "build/bin/segasonic_ps1_headless"
+OUT = ROOT / "build/ps1render"
+SCRIPTS = ROOT / "build/ps1test/scripts"
+FIELDS = """frame set apart far sum ticks pixels packets words longest rects quads wrong uploaded uploads late missing tiles_missing loaded
+unpacked evicted full cache_full flipped wide unknown plane_flipped shifted_8bpp clash blend blended mode""".split()
+AT = {name: index for index, name in enumerate(FIELDS)}
+FIELD_TICKS = 2 * 564480
+SCREEN = 320 * 224
+
+
+def play(name, shots=()):
+    OUT.mkdir(parents=True, exist_ok=True)
+    out = OUT / f"{name}.rows"
+    command = [TOOL, "--ps1-input", SCRIPTS / f"{name}.ssi", "--assets", ROOT / "build/bin/segasonic.assets", "--ps1-render", ROOT / "build/ps1pack", out]
+    for frame, path in shots:
+        command += ["--ps1-render-at", frame, path]
+    if shots:
+        command += ["--frames", max(frame for frame, _ in shots) + 1]
+    done = subprocess.run([str(part) for part in command], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise SystemExit(f"{name}: ended with {done.returncode}: {done.stderr[-400:]}")
+    rows = np.fromfile(out, np.uint32).reshape(-1, len(FIELDS))
+    out.unlink()
+    return rows
+
+
+def png(path, pixels):
+    """pixels: rows x columns x 3 bytes"""
+    h, w, _ = pixels.shape
+    raw = b"".join(b"\0" + row.tobytes() for row in pixels)
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def rgb(words):
+    return np.stack([(words >> shift & 31) << 3 | (words >> shift & 31) >> 2 for shift in (0, 5, 10)], -1).astype(np.uint8)
+
+
+def show(name, frames):
+    shots = [(frame, OUT / f"{name}-{frame}.raw") for frame in frames]
+    play(name, shots)
+    for frame, path in shots:
+        words = np.fromfile(path, np.uint16)
+        both = words[:2 * SCREEN].reshape(2, 224, 320)
+        path.unlink()
+        far = np.abs(rgb(both[0]).astype(int) - rgb(both[1])).max(-1)
+        gap = np.full((224, 4, 3), 128, np.uint8)
+        png(path.with_suffix(".png"), np.concatenate([rgb(both[0]), gap, rgb(both[1]), gap, np.repeat(np.minimum(far * 4, 255)[..., None], 3, 2).astype(np.uint8)], 1))
+        png(OUT / f"{name}-{frame}-vram.png", rgb(words[2 * SCREEN:].reshape(512, 1024)))
+        print(path.with_suffix(".png"))
+
+
+def line(title, rows):
+    def column(name):
+        return rows[:, AT[name]].astype(np.int64)
+
+    def percent(name, at, by=1.0):
+        return np.percentile(column(name), at) / by
+
+    odd = {name: int(column(name).sum()) for name in ("wrong", "late", "missing", "tiles_missing", "cache_full", "flipped", "wide", "plane_flipped", "shifted_8bpp", "clash")}
+    odd |= {name: int(column(name).max()) for name in ("full", "unknown")}
+    apart = column("apart") / SCREEN * 100
+    print(f"{title:14} {len(rows):7} | same {100 * (apart == 0).mean():5.1f} % | apart {np.median(apart):5.2f} {np.percentile(apart, 95):6.2f} {apart.max():6.2f} "
+          f"| far {percent('far', 50, SCREEN / 100):5.2f} {percent('far', 95, SCREEN / 100):6.2f} | GPU {percent('ticks', 50, FIELD_TICKS / 100):4.0f} "
+          f"{percent('ticks', 95, FIELD_TICKS / 100):4.0f} {percent('ticks', 100, FIELD_TICKS / 100):4.0f} % | words {percent('words', 95):6.0f} {percent('words', 100):6.0f} "
+          f"| up {percent('uploaded', 99, 1024):5.1f} {percent('uploaded', 100, 1024):5.1f} KB | unpacked {percent('unpacked', 99, 1024):5.1f} | "
+          + " ".join(f"{name} {count}" for name, count in odd.items() if count), flush=True)
+
+
+def main():
+    asked = argparse.ArgumentParser()
+    asked.add_argument("--by-stage", action="store_true")
+    asked.add_argument("--show", action="store_true")
+    asked.add_argument("--jobs", type=int, default=10)
+    asked.add_argument("scripts", nargs="*")
+    asked = asked.parse_args()
+    if asked.show:
+        return show(asked.scripts[0], [int(frame) for frame in asked.scripts[1:]])
+    names = asked.scripts or sorted(path.stem for path in SCRIPTS.glob("*.ssi"))
+    print("of the screen's pixels: apart (median, 95 %, most), far: by more than 6 steps of 31 over the three colours; GPU: % of a field (median, 95 %, most)")
+    everything, worst = [], []
+    with ThreadPoolExecutor(asked.jobs) as pool:
+        for name, rows in zip(names, pool.map(play, names)):
+            line(name, rows)
+            everything.append(rows)
+            top = rows[np.argsort(-rows[:, AT["far"]].astype(np.int64))[:3]]
+            worst += [(int(row[AT["far"]]), name, int(row[0]), int(row[1])) for row in top]
+    if asked.by_stage:
+        rows = np.concatenate(everything)
+        for number in np.unique(rows[:, 1]):
+            line(f"stage {number:02X}", rows[rows[:, 1] == number])
+    print("furthest apart: " + ", ".join(f"{name} {frame} (stage {number:02X}, {100 * far / SCREEN:.0f} %)" for far, name, frame, number in sorted(worst, reverse=True)[:12]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

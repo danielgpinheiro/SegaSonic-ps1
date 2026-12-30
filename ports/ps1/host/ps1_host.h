@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 int ps1_host_option(int argc, char **argv, int *index);    /* as console_run_option */
+bool ps1_host_wants_picture(void);                         /* --ps1-render (tools/ps1/render) */
 uint32_t ps1_host_frames(void);                            /* the input file's frames, or 0 */
 void ps1_host_start(void);                                 /* after the game's hooks are set */
 bool ps1_host_controls(void);                              /* true: the frame's controls are given */

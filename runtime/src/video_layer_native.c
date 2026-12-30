@@ -23,6 +23,9 @@ static bool bit(uint32_t value, int number)
 }
 
 struct video video_state;
+#ifdef SEGASONIC_PS1
+struct video_marks video_marks;
+#endif
 
 /* ---- the settings, by their names ---- */
 
@@ -131,6 +134,9 @@ void video_state_set_pages(uint32_t plane, uint32_t half, uint16_t pages)
 
 static void store_cell(uint32_t index, uint16_t word)
 {
+#ifdef SEGASONIC_PS1
+	video_marks.cells[(index & 0xFFFFu) >> 4] = 0xFFu;
+#endif
 #ifdef SEGASONIC_VIDEO_PACKED
 	video_state.word[index & 0xFFFFu] = word;
 #else
@@ -158,6 +164,9 @@ void video_power_on(void)
 	uint32_t number;
 
 	memset(&video_state, 0, sizeof video_state);
+#ifdef SEGASONIC_PS1
+	memset(&video_marks, 0xFF, sizeof video_marks);
+#endif
 	video_state_set_mode(0x8000u, true);
 	store_cell(VIDEO_SETTINGS_FIRST_WORD, 0x8000u);
 	for (number = 0; number < sizeof(struct video_mixing_table) / sizeof(uint16_t); number++)
@@ -229,6 +238,9 @@ static void store_colour(uint32_t number, uint16_t data, uint16_t mask, bool sec
 	if (second)
 		value = from_second_format(value);
 	video_state.colour[number] = value;
+#ifdef SEGASONIC_PS1
+	video_marks.palettes[number >> 4] = 1;
+#endif
 }
 
 /* 'number' 0-0x3FFF is a colour; with VIDEO_SECOND_FORMAT, the same one given in the second format */

@@ -13,6 +13,9 @@
 #include "video/frame.h"
 #include "video/native.h"
 #include "video/picture.h"
+#ifdef SEGASONIC_PS1
+#include "../../../tools/ps1/render/render_host.h"
+#endif
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -120,6 +123,9 @@ void ps1_host_start(void)
 	console_prepare_sprites(game_sprites, GAME_SPRITES_SIZE);
 	if (graphics_path)
 		write_graphics();
+#ifdef SEGASONIC_PS1
+	render_host_start();
+#endif
 	if (!explain_path)
 		return;
 	draw_shown = game_hooks.frame_shown;
@@ -175,9 +181,22 @@ int ps1_host_option(int argc, char **argv, int *index)
 		explain_path = argv[++*index + 1];
 	}
 	else
+#ifdef SEGASONIC_PS1
+		return render_host_option(argc, argv, index);
+#else
 		return 0;
+#endif
 	++*index;
 	return 1;
+}
+
+bool ps1_host_wants_picture(void)
+{
+#ifdef SEGASONIC_PS1
+	return render_host_wants_picture();
+#else
+	return false;
+#endif
 }
 
 uint32_t ps1_host_frames(void)
@@ -207,6 +226,9 @@ void ps1_host_end(void)
 {
 	if (hashes)
 		fclose(hashes);
+#ifdef SEGASONIC_PS1
+	render_host_end();
+#endif
 }
 
 #ifdef SEGASONIC_PS1

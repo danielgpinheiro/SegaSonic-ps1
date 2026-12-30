@@ -175,6 +175,17 @@ struct video
 
 extern struct video video_state;
 
+#ifdef SEGASONIC_PS1
+/* What was written since the PS1's renderer looked (ports/ps1/render): 16 words of the tile memory (a character), a palette */
+#define VIDEO_MARK_TEXT    1u
+#define VIDEO_MARK_BITMAP  2u
+extern struct video_marks
+{
+	uint8_t cells[0x1000];
+	uint8_t palettes[VIDEO_COLOURS / 16];
+} video_marks;
+#endif
+
 /* the picture as it is when the game starts */
 void video_power_on(void);
 

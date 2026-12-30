@@ -429,7 +429,11 @@ int main(int argc, char **argv)
 	if (!frames_given && ps1_host_frames())
 		frames_wanted = ps1_host_frames();
 #endif
-	if (video_hashes_path || video_dump_count || sprite_census_path || tile_census_path)
+	if (video_hashes_path || video_dump_count || sprite_census_path || tile_census_path
+#ifdef SEGASONIC_CONSOLE
+		|| ps1_host_wants_picture()
+#endif
+		)
 	{
 		const char *workers = getenv("SEGASONIC_VIDEO_WORKERS");
 

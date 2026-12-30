@@ -5,6 +5,8 @@ made plain transparency, the empty edges cut off, the pixels in the PS1's order,
 build/ps1pack/sprites.bin: the packed frames one after another, each at a multiple of 4; sprites.dir: "SSPD", the frames, then
 for each, by address then way of drawing: address (bank << 20 | word), words a row, rows, flags (1: 8 bits, 2: opaque),
 place, packed bytes (0 at an empty frame), x, y, width and height of what is kept (width in pixels, a multiple of 4 or 2).
+One wider than 60 halfwords or higher than 240 rows is in pieces of that, from the left, then down, each piece's rows
+together: a texture page has no room for more, and so a piece goes to VRAM as it is (ports/ps1/render/sprites.c).
 tools/ps1/pack/verify_sprites.c unpacks them and compares with the graphics, pen by pen."""
 import ctypes
 import glob
@@ -25,6 +27,7 @@ GRAPHICS = OUT / "graphics.bin"    # segasonic_ps1_headless --ps1-graphics: the 
 TILES = 0x200000
 RAW = 1 << 15                       # in the packed bytes: kept as they are
 BITS8, OPAQUE = 1, 2
+PIECE_BYTES, PIECE_ROWS = 120, 240
 ENTRY = "<IBBBxIHHHHH"              # sprites.dir's: address, words, rows, flags, place, packed, x, y, width, height
 # the title's Sonic, the only frames of 8 bits a pixel (src/scenes/title.c: SPRITE_8_BITS): where their pixels are
 TITLE_8_BITS = ((0x089B04, 0x08D9AC), (0x205170, 0x228540))
@@ -96,7 +99,9 @@ def convert(key):
     x, y = int(columns[0]), int(rows[0])
     pens = pens[y:rows[-1] + 1, x:columns[-1] + 1]
     pens = np.pad(pens, ((0, 0), (0, -pens.shape[1] % (2 if key[3] else 4))))
-    data = (pens if key[3] else pens[:, 0::2] | pens[:, 1::2] << 4).astype(np.uint8).tobytes()
+    data = (pens if key[3] else pens[:, 0::2] | pens[:, 1::2] << 4).astype(np.uint8)
+    data = b"".join(data[row:row + PIECE_ROWS, at:at + PIECE_BYTES].tobytes()
+                    for row in range(0, data.shape[0], PIECE_ROWS) for at in range(0, data.shape[1], PIECE_BYTES))
     packed = compressed(data)
     return key, x, y, pens.shape[1], pens.shape[0], packed or data, packed is not None
 
