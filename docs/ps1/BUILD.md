@@ -1,11 +1,21 @@
 # Build SegaSonic The Hedgehog for PlayStation yourself
 
-*Back to the [project README](../../README.md#playstation-port-this-fork).*
+*Back to the [project README](../../README.md#playstation-port-this-fork). Whose work it is: [credits](CREDITS.md).*
 
 You need your own ROM set of SegaSonic The Hedgehog: MAME's `sonic` (Japan, rev. C), the `sonic.zip` of 18 files. None of it is in this repository, and
 the disc is made from it: **the image is yours alone, never share it.**
 
 Checked on macOS (Apple silicon). Linux should work and was not tried; on Windows use WSL, not tried either.
+
+## What you get
+
+The whole game on an unmodified PlayStation (2 MB of RAM): every stage with Sonic, Ray and Mighty, one to three players, TIME ATTACK, STAGE SELECT, the
+English captions, saves on a memory card and DualShock vibration. The game's own C runs at 60 frames a second, and its state is the PC version's on every
+frame of the test scripts.
+
+It was tested in DuckStation (with a console's BIOS) and PCSX-Redux. A first try on a real console (2026-12-30) found five problems, which are fixed since;
+the fixes have **not been verified on a console yet**. In the busiest places some frames take longer than a 60th of a second, and with two or three
+players a character's picture can come late from the disc.
 
 ## What has to be there
 
@@ -50,6 +60,8 @@ It is not licensed: no Sony text or logo is in it. An emulator plays it; a conso
 
 ## Playing
 
+Open `segasonic.cue` in an emulator, with a PlayStation BIOS of your own.
+
 | | |
 |---|---|
 | The ball | the cross, a DualShock's left stick, or a PlayStation mouse |
@@ -58,7 +70,8 @@ It is not licensed: no Sony text or logo is in it. An emulator plays it; a conso
 | Players 2 and 3 | port 2, or a multitap in port 1 |
 | Saves | a memory card in slot 1 or 2, one block, asked for first (`docs/ps1/CARD.md`) |
 
-More in `docs/ps1/CONTROLS.md`; what is not as on the arcade board in `docs/ps1/DIFFERENCES.md`.
+OPTIONS > TRACKBALL sets how the cross and the stick roll Sonic. More in [CONTROLS.md](CONTROLS.md); what is not as on the arcade board in
+[DIFFERENCES.md](DIFFERENCES.md).
 
 ## When a step fails
 

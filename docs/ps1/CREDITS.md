@@ -1,4 +1,6 @@
-# Credits
+# PlayStation port: credits
+
+*Back to the [project README](../../README.md#playstation-port-this-fork). How to build it: [BUILD.md](BUILD.md).*
 
 | | |
 |---|---|
