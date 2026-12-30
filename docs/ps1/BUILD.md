@@ -1,0 +1,43 @@
+# Building the PS1's disc
+
+You need your own ROM set of SegaSonic The Hedgehog (the arcade's `sonic`, World). None of it is in this repository, and the disc is made from it:
+**the image is yours alone, never share it.**
+
+## What has to be there
+
+| Tool | For | macOS (Homebrew) |
+|---|---|---|
+| CMake, a C and C++ compiler | the game on the computer, which makes and checks the data | `brew install cmake`, Xcode's tools |
+| Python 3.10 or later with numpy | the converters | `python3 -m pip install numpy` |
+| `mipsel-none-elf-gcc` (16.x was used) | the PS1's program | PCSX-Redux's `tools/macos-mips` formulas, or any mipsel bare-metal GCC |
+| git | upstream's submodules, and psyqo, fetched at the pinned commit | |
+
+About 2 GB of disk. No emulator, no Sony tools or libraries.
+
+## The command
+
+```bash
+tools/ps1/make_disc.sh PATH_TO_YOUR_ROM_SET      # a folder with its files, or a .zip
+```
+
+It takes some minutes, most of it once. The disc is `build/ps1/release/segasonic.bin` with its `.cue`. The same sources and tools give the same
+bytes.
+
+It is not licensed: no Sony text or logo is in it. An emulator plays it; a console needs what lets it start such discs.
+
+## Playing
+
+| | |
+|---|---|
+| The ball | the cross, a DualShock's left stick, or a PlayStation mouse |
+| Jump | X or square |
+| Join, pause | Start |
+| Players 2 and 3 | port 2, or a multitap in port 1 |
+| Saves | a memory card in slot 1 or 2, one block, asked for first (`docs/ps1/CARD.md`) |
+
+More in `docs/ps1/CONTROLS.md`; what is not as on the arcade board in `docs/ps1/DIFFERENCES.md`.
+
+## Tests
+
+`make` commands at the top of the `Makefile`. `make test-host test-logic test-render` need no emulator. `make test-ps1` and `make test-card` need PCSX-Redux,
+`make test-duck` a headless DuckStation with a console's BIOS; where they are looked for is at the top of `tools/ps1/exe/run.py`.

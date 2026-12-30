@@ -18,6 +18,7 @@ if [ -n "$rom" ]; then
     fi
 fi
 ls rom/*.ic* >/dev/null 2>&1 || { echo "which ROM set? tools/ps1/make_disc.sh FOLDER_OR_ZIP" >&2; exit 1; }
+[ -f tools/core/data_formats.py ] && [ -f lan/CMakeLists.txt ] || git submodule update --init
 make host
 make ps1-data
 make ps1
