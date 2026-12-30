@@ -65,31 +65,30 @@ static int common(void)
 	return 0;
 }
 
-static bool wanted(uint32_t route, uint8_t characters, uint32_t bins, uint8_t owner)
+static uint8_t wanted(uint32_t route, uint8_t characters, uint32_t bins, uint8_t owner)
 {
-	struct store_read read;
-
 	file.block[0] = (struct block){ bins, owner, 0, { 0, 0 } };
 	file_make(1);
 	store_open((const uint8_t *)&file, slots, SLOTS_MADE, false);
 	store_frame(1, route, characters);
-	return store_next(&read, 1, false);
+	return store.want[0];
 }
 
-/* read before it is asked for: a character's while nobody plays yet, a new player's, and what the next two stretches of the route show */
+/* read before it is asked for: every character's while nobody plays yet, and what the next two stretches of the route show */
 static int ahead(void)
 {
 	int bad = 0;
 
-	if (!wanted(0, 0, 1u, 2))
-		bad = 1, printf("while nobody plays no character is read; ");
-	if (!wanted(0, 1, 1u, 1))
+	for (uint8_t owner = 0; owner < 3u; owner++)
+		if (wanted(0, 0, 1u, owner) != WANT_OWN)
+			bad = 1, printf("while nobody plays, character %u's are not wanted as a player's own; ", (unsigned)owner);
+	if (wanted(0, 1, 1u, 1) == WANT_NOT)
 		bad = 1, printf("a character who may join is not read; ");
-	if (!wanted(3, 1, 1u << 4, ANYBODY))
+	if (wanted(3, 1, 1u << 4, ANYBODY) != WANT_NEXT)
 		bad = 1, printf("the next stretch of the route is not read; ");
-	if (!wanted(3, 1, 1u << 5, ANYBODY))
+	if (wanted(3, 1, 1u << 5, ANYBODY) != WANT_LATER)
 		bad = 1, printf("the stretch after the next is not read; ");
-	if (wanted(3, 1, 1u, ANYBODY))
+	if (wanted(3, 1, 1u, ANYBODY) != WANT_NOT)
 		bad = 1, printf("a stretch that is over is read; ");
 	return bad;
 }

@@ -47,6 +47,11 @@ def copy(number):
         for name in ("assets", "art", "rom"):
             if (ROOT / name).exists():
                 (here / name).symlink_to(ROOT / name)
+        for line in sh(["git", "submodule", "status"], ROOT)[1].splitlines():
+            name = line.split()[1]
+            (here / name).rmdir()
+            sh(["cp", "-cRp", ROOT / name, here / name], ROOT)
+            (here / name / ".git").unlink(missing_ok=True)
         (here / "build").mkdir()
         for name in CLONED:
             if (ROOT / "build" / name).exists():

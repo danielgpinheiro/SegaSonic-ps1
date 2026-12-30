@@ -366,15 +366,16 @@ def a_grey_icon_stays_grey():
     except ImportError:
         raise Skipped("no Pillow") from None
     import art
+    # (greys of 32 kinds, and every third pixel one of many strong colours: a palette of averages mixes them)
     picture = Image.new("RGBA", (16, 16))
-    picture.putdata([(shade := (x * 16 + y) & 0xF8, shade, shade, 255) if (x + y) % 5 else (248, 0, 0, 255) for y in range(16) for x in range(16)])
+    grey = [(x + 2 * y) % 3 != 0 for y in range(16) for x in range(16)]
+    picture.putdata([((at * 7 & 0xF8,) * 3 if is_grey else (at * 40 & 0xF8, at * 88 & 0xF8, at * 136 & 0xF8)) + (255,) for at, is_grey in enumerate(grey)])
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "card_icon.png"
         picture.save(path)
         palette, numbers = art.icon(path)
-    shown = [palette[number] & 0x7FFF for number in numbers]
-    parts = [(one & 31, one >> 5 & 31, one >> 10 & 31) for one in shown]
-    bad = [part for (x, y), part in zip(((x, y) for y in range(16) for x in range(16)), parts) if (x + y) % 5 and max(part) - min(part) > 1]
+    parts = [(palette[number] & 31, palette[number] >> 5 & 31, palette[number] >> 10 & 31) for number in numbers]
+    bad = [part for is_grey, part in zip(grey, parts) if is_grey and max(part) - min(part) > 1]
     expect(not bad, f"{len(bad)} grey pixels have another colour: {bad[:3]}")
 
 
@@ -460,8 +461,18 @@ def the_jingles_instruments():
 
 
 @reg(49, "the sound program goes round without end where a set has no song")
-def the_sounds_are_the_pcs():
+def a_set_without_the_song():
     expect(f"{len(HEARD)} of {len(HEARD)} scripts with the same events" in compared(), compared()[-500:])
+    host = ROOT / "build/ps1sound/sound_host"    # (compare.py's)
+    field = 16107950 // 60
+    with tempfile.TemporaryDirectory() as folder:
+        for number in range(10):    # (OPTIONS > SOUND TEST's playlists, asked for with a stage's set: it has few of their songs)
+            does = f"0 s 5\n{59 * field} r 81 {number:X}\n{1200 * field} e\n"
+            try:
+                done = subprocess.run([host, PACK, Path(folder) / "events", Path(folder) / "sound"], input=does, capture_output=True, text=True, timeout=20)
+            except subprocess.TimeoutExpired:
+                raise Failed(f"playlist {number} with stage 05's set: not over after 20 s, for 20 s of play") from None
+            expect(done.returncode == 0, f"playlist {number} with stage 05's set: {done.returncode} {done.stderr[-200:]}")
 
 
 # ---- pads ----
