@@ -4,6 +4,7 @@ far apart they are and what they cost.
   render.py [SCRIPT ...]                   a line a script, then the frames furthest apart
   render.py --by-stage [SCRIPT ...]        the same by stage
   render.py --show SCRIPT FRAME [FRAME ...]  PNGs in build/ps1render: the game's picture, the PS1's, where they differ, VRAM
+  render.py --also [SCRIPT ...]            adds what the sets lack to tools/ps1/pack/also.txt (then: make ps1-data)
 Uses the binary scripts of make test-home and the data of make ps1-data. The pictures are the game's: they stay in build/."""
 import argparse
 import struct
@@ -26,12 +27,14 @@ FIELD_TICKS = 2 * 564480
 SCREEN = 320 * 224
 
 
-def play(name, shots=()):
+def play(name, shots=(), missing=None):
     OUT.mkdir(parents=True, exist_ok=True)
     out = OUT / f"{name}.rows"
     command = [TOOL, "--ps1-input", SCRIPTS / f"{name}.ssi", "--assets", ROOT / "build/bin/segasonic.assets", "--ps1-render", ROOT / "build/ps1pack", out]
     for frame, path in shots:
         command += ["--ps1-render-at", frame, path]
+    if missing:
+        command += ["--ps1-render-missing", missing]
     if shots:
         command += ["--frames", max(frame for frame, _ in shots) + 1]
     done = subprocess.run([str(part) for part in command], capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -88,16 +91,34 @@ def line(title, rows):
           + " ".join(f"{name} {count}" for name, count in odd.items() if count), flush=True)
 
 
+def also(names):
+    listed = ROOT / "tools/ps1/pack/also.txt"
+    lines = listed.read_text().splitlines()
+    head, known = [line for line in lines if line.startswith("#")], {line for line in lines if not line.startswith("#")}
+    before = len(known)
+    with ThreadPoolExecutor(10) as pool:
+        list(pool.map(lambda name: play(name, missing=OUT / f"{name}.missing"), names))
+    for name in names:
+        path = OUT / f"{name}.missing"
+        known |= set(path.read_text().splitlines())
+        path.unlink()
+    listed.write_text("\n".join(head + sorted(known)) + "\n")
+    print(f"{len(known) - before} more, {len(known)} in all")
+
+
 def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("--by-stage", action="store_true")
     asked.add_argument("--show", action="store_true")
+    asked.add_argument("--also", action="store_true")
     asked.add_argument("--jobs", type=int, default=10)
     asked.add_argument("scripts", nargs="*")
     asked = asked.parse_args()
     if asked.show:
         return show(asked.scripts[0], [int(frame) for frame in asked.scripts[1:]])
     names = asked.scripts or sorted(path.stem for path in SCRIPTS.glob("*.ssi"))
+    if asked.also:
+        return also(names)
     print("of the screen's pixels: apart (median, 95 %, most), far: by more than 6 steps of 31 over the three colours; GPU: % of a field (median, 95 %, most)")
     everything, worst = [], []
     with ThreadPoolExecutor(asked.jobs) as pool:

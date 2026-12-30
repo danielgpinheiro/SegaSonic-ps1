@@ -68,6 +68,8 @@ const struct render_made *render_taken(void);
 
 /* what the machine gives: 'count' halfwords' rectangle to VRAM now, everything sent before being drawn */
 void render_upload_now(const void *from, uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+/* told of what the set's files have not: a tile's number, or a sprite's address | flags << 24 */
+void render_missing(bool sprite, uint32_t which);
 
 #ifdef __cplusplus
 }

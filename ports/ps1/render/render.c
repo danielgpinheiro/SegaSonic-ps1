@@ -637,6 +637,83 @@ struct page_run
 	bool started;
 };
 
+/* Where the planes drawn so far, which are over those to come, leave nothing to see: whole tiles, by the cells of the first
+   of them. The game's two halves of a stage's floor scroll as one or nearly so, and many of the lower one's cells fall away */
+#define COVER_ROWS     64u
+
+static struct
+{
+	bool any;
+	/* of the source, 12.20: a pixel's step, and how far in its cell the picture's corner is */
+	uint32_t x_step, y_step, x_in, y_in;
+	int rows, columns;             /* cells that are in the picture */
+	uint64_t row[COVER_ROWS];
+} cover;
+
+struct cover_use
+{
+	bool looks, marks;
+	uint32_t x_in, y_in;
+};
+
+/* 'whole': the plane is seen in all of the picture */
+static struct cover_use cover_start(bool whole, bool mixes, uint32_t x_start, uint32_t x_step, uint32_t y_start, uint32_t y_step)
+{
+	struct cover_use use = { false, false, x_start & 0xFFFFFFu, y_start & 0xFFFFFFu };
+
+	if (!whole)
+		return use;
+	if (!cover.any)
+	{
+		/* (one that mixes leaves what is under it to see) */
+		if (mixes)
+			return use;
+		cover.any = true;
+		cover.x_step = x_step;
+		cover.y_step = y_step;
+		cover.x_in = use.x_in;
+		cover.y_in = use.y_in;
+		cover.columns = (int)((use.x_in + (RENDER_WIDTH - 1u) * x_step) >> 24) + 1;
+		cover.rows = (int)((use.y_in + (RENDER_HEIGHT - 1u) * y_step) >> 24) + 1;
+		if (cover.columns > 64 || cover.rows > (int)COVER_ROWS)
+		{
+			cover.any = false;
+			return use;
+		}
+		memset(cover.row, 0, (uint32_t)cover.rows * sizeof cover.row[0]);
+		use.marks = true;
+		return use;
+	}
+	use.looks = cover.x_step == x_step && cover.y_step == y_step;
+	use.marks = use.looks && !mixes && cover.x_in == use.x_in && cover.y_in == use.y_in;
+	return use;
+}
+
+static uint64_t cover_row(int row)
+{
+	return row < 0 || row >= cover.rows ? ~(uint64_t)0 : cover.columns < 64 ? cover.row[row] | ~(uint64_t)0 << cover.columns : cover.row[row];
+}
+
+/* The columns of a plane's row of cells that are hidden: each by the one, two or four of the cover's it lies under. What is
+   out of the picture hides */
+static uint64_t cover_over(const struct cover_use *use, int row)
+{
+	uint64_t hidden;
+
+	if (!use->looks)
+		return 0;
+	hidden = cover_row(cover.y_in < use->y_in ? row - 1 : row);
+	if (cover.y_in < use->y_in)
+		hidden &= cover_row(row);
+	else if (cover.y_in > use->y_in)
+		hidden &= cover_row(row + 1);
+	if (cover.x_in < use->x_in)
+		hidden &= hidden << 1 | 1u;
+	else if (cover.x_in > use->x_in)
+		hidden &= hidden >> 1 | (uint64_t)1 << 63;
+	return hidden;
+}
+
 struct plane_draw
 {
 	const struct layer *layer;
@@ -670,39 +747,47 @@ static uint32_t *run_open(struct plane_draw *draw, uint32_t page)
 	return run->to;
 }
 
-static void tile_missing(void)
+static void tile_missing(uint32_t tile)
 {
+	render_missing(false, tile);
 	render_counts.tiles_missing++;
 }
 
 /* The cells of the part (x0, y0)-(x1, y1) of the picture, the source's (sx, sy) at its corner. Whole cells may lie over
    the part's edges where those are the picture's */
-static void plane_cells(struct plane_draw *draw, int x0, int y0, int x1, int y1, uint32_t sx, uint32_t sy)
+static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int x1, int y1, uint32_t sx, uint32_t sy)
 {
 	const uint32_t blend = draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift;
 	const uint32_t rect = GP0_RECT_16 | blend;
+	const struct cover_use use = cover_start(whole, draw->layer->blend_layers, sx << 20, 1u << 20, sy << 20, 1u << 20);
+	int line = 0;
 
-	for (int y = y0 - (int)(sy & 15u); y < y1; y += 16)
+	for (int y = y0 - (int)(sy & 15u); y < y1; y += 16, line++)
 	{
 		const uint32_t row = (sy + (uint32_t)(y - y0) + 15u) & 0x1F0u;    /* (y - y0 is negative for the first) */
 		const uint32_t *const pages = &draw->pages[row >> 8 << 1];
 		const uint32_t cells = (row >> 4 & 15u) << 5;
 		const bool cut_row = (y < y0 && y0 > 0) || (y + 16 > y1 && y1 < RENDER_HEIGHT);
-		uint32_t column = sx >> 4 & 63u;
+		const uint32_t hidden = (uint32_t)cover_over(&use, line);
+		uint32_t column = sx >> 4 & 63u, bit = 1, whole_here = 0;
 
 		if (!packet_room(22u * 12u))
 			return;
-		for (int x = x0 - (int)(sx & 15u); x < x1; x += 16, column = (column + 1u) & 63u)
+		for (int x = x0 - (int)(sx & 15u); x < x1; x += 16, column = (column + 1u) & 63u, bit <<= 1)
 		{
 			const uint32_t cell = video_tile_memory_word(pages[column >> 5] | cells | (column & 31u));
 			const uint32_t tile = cell & 0x1FFFu;
 			const uint32_t place = tile_place[tile_block[draw->bank | tile >> 6]][tile & 63u];
 			uint32_t number, palette, page;
 
+			if (hidden & bit)
+				continue;
+			if (place & TILE_WHOLE)
+				whole_here |= bit;
 			if (place <= TILE_ABSENT)
 			{
 				if (place == TILE_ABSENT)
-					tile_missing();
+					tile_missing(draw->bank << 6 | tile);
 				continue;
 			}
 			number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u);
@@ -716,7 +801,8 @@ static void plane_cells(struct plane_draw *draw, int x0, int y0, int x1, int y1,
 				const int right = x + 16 > x1 && x1 < RENDER_WIDTH ? x1 - x : 16, bottom = y + 16 > y1 && y1 < RENDER_HEIGHT ? y1 - y : 16;
 				const int u = (int)(place & 15u) * 16, v = (int)(place & 0xF0u);
 
-				if (!(cell & 0xC000u))
+				/* (a rectangle that begins at an odd texel comes out wrong on a console) */
+				if (!(cell & 0xC000u) && !(left & 1))
 				{
 					struct page_run *const run = &draw->run[page];
 					uint32_t *const to = run->left >= 4u ? run->to : run_open(draw, page);
@@ -745,14 +831,17 @@ static void plane_cells(struct plane_draw *draw, int x0, int y0, int x1, int y1,
 				run->left -= 3;
 			}
 		}
+		if (use.marks)
+			cover.row[line] |= whole_here;
 	}
 }
 
 /* Planes 0 and 1 zoomed: a quad a cell. Screen column x shows the source's (start + x * step) in 12.20 */
-static void plane_zoomed(struct plane_draw *draw, const struct region *part, uint32_t x_start, uint32_t x_step, uint32_t y_start, uint32_t y_step)
+static void plane_zoomed(struct plane_draw *draw, bool whole, const struct region *part, uint32_t x_start, uint32_t x_step, uint32_t y_start, uint32_t y_step)
 {
 	const uint32_t blend = draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift;
-	int y = part->y0;
+	const struct cover_use use = cover_start(whole, draw->layer->blend_layers, x_start, x_step, y_start, y_step);
+	int y = part->y0, line = 0;
 
 	x_start &= (1024u << 20) - 1u;
 	y_start &= (512u << 20) - 1u;
@@ -761,10 +850,11 @@ static void plane_zoomed(struct plane_draw *draw, const struct region *part, uin
 		const uint32_t at = y_start + (uint32_t)y * y_step, row = at >> 24 & 31u;
 		int y_end = (int)(((((at >> 24) + 1u) << 24) - y_start + y_step - 1u) / y_step), x = part->x0;
 		const uint32_t v0 = at >> 20 & 15u;
+		const uint64_t hidden = cover_over(&use, line);
+		uint64_t whole_here = 0;
+		uint32_t columns = 0;
 
 		y_end = y_end > part->y1 ? part->y1 : y_end;
-		if (!packet_room(100u * 12u))
-			return;
 		while (x < part->x1)
 		{
 			const uint32_t from = x_start + (uint32_t)x * x_step, column = from >> 24 & 63u;
@@ -773,6 +863,15 @@ static void plane_zoomed(struct plane_draw *draw, const struct region *part, uin
 			int x_end = (int)(((((from >> 24) + 1u) << 24) - x_start + x_step - 1u) / x_step);
 
 			x_end = x_end > part->x1 ? part->x1 : x_end;
+			if (columns < 64u && (hidden >> columns & 1u))
+			{
+				columns++;
+				x = x_end;
+				continue;
+			}
+			if (columns < 64u && (place & TILE_WHOLE))
+				whole_here |= (uint64_t)1 << columns;
+			columns++;
 			if (place > TILE_ABSENT)
 			{
 				const uint32_t number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u), page = place >> 8 & 15u;
@@ -788,10 +887,13 @@ static void plane_zoomed(struct plane_draw *draw, const struct region *part, uin
 					palette_for(draw->layer->slot, number), blend);
 			}
 			else if (place == TILE_ABSENT)
-				tile_missing();
+				tile_missing(draw->bank << 6 | tile);
 			x = x_end;
 		}
+		if (use.marks)
+			cover.row[line] |= whole_here;
 		y = y_end;
+		line++;
 	}
 }
 
@@ -809,6 +911,7 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 	const uint32_t number = layer->index - VIDEO_MIX_PLANE_0;
 	const struct video_plane *const plane = &settings->plane[number];
 	const uint32_t parts = find_regions(&settings->layer[number], plane->windows_selected);
+	const bool whole = parts == 1u && regions[0].x0 == 0 && regions[0].y0 == 0 && regions[0].x1 == RENDER_WIDTH && regions[0].y1 == RENDER_HEIGHT;
 
 	memset(&draw, 0, sizeof draw);
 	if (!packet_room(TILE_PAGES * 20u))
@@ -837,10 +940,10 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 		y_start -= (uint32_t)signed_bits(plane->center_y, y_zoom != 0x200u ? 10u : 9u) * y_step;
 		for (uint32_t i = 0; i < parts; i++)
 			if (x_zoom == 0x200u && y_zoom == 0x200u)
-				plane_cells(&draw, regions[i].x0, regions[i].y0, regions[i].x1, regions[i].y1, (x_start >> 20) + (uint32_t)regions[i].x0,
+				plane_cells(&draw, whole, regions[i].x0, regions[i].y0, regions[i].x1, regions[i].y1, (x_start >> 20) + (uint32_t)regions[i].x0,
 					(y_start >> 20) + (uint32_t)regions[i].y0);
 			else
-				plane_zoomed(&draw, &regions[i], x_start, x_step, y_start, y_step);
+				plane_zoomed(&draw, whole, &regions[i], x_start, x_step, y_start, y_step);
 	}
 	else
 	{
@@ -869,7 +972,7 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 					sx += row_scroll ? scroll : 0u;
 					sy = row_select ? y_scroll + select : sy;
 				}
-				plane_cells(&draw, regions[i].x0, y, regions[i].x1, end, sx + (uint32_t)regions[i].x0, sy);
+				plane_cells(&draw, whole && end - y == RENDER_HEIGHT, regions[i].x0, y, regions[i].x1, end, sx + (uint32_t)regions[i].x0, sy);
 			}
 	}
 	strand_join(strand, &draw.turned);
@@ -1651,7 +1754,9 @@ void render_picture(int picture, bool bitmap_hidden)
 				sprites_room_take(BITMAP_X, BITMAP_Y, BITMAP_WIDTH, RENDER_HEIGHT, false);
 			}
 		}
-		for (int i = mix.count - 1; i >= 0; i--)
+		/* (from the top down, for what the upper planes hide of the lower) */
+		cover.any = false;
+		for (int i = 0; i < mix.count; i++)
 		{
 			struct strand *const strand = &mix.levels[2 * i];
 			struct layer *const layer = &mix.layers[i];

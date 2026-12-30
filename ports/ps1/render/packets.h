@@ -12,7 +12,7 @@
 #include "render.h"
 
 #define PACKET_WORDS   16u
-#define PACKET_ROOM    12288u   /* words of a frame's packets */
+#define PACKET_ROOM    16384u   /* words of a frame's packets */
 #define UPLOAD_ROOM    512u
 #define UNPACK_ROOM    45056u   /* bytes of sprites unpacked in a frame: more than the largest one, 43,440 */
 

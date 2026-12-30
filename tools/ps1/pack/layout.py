@@ -25,6 +25,7 @@ import blocks
 import overlays
 import program
 import sprites
+import tiles as tile_sets
 
 ROOT, OUT = program.ROOT, program.OUT
 DISC, CENSUS = OUT / "disc", ROOT / "build/census"
@@ -69,12 +70,14 @@ def orders():
         for found in pool.map(met, paths, chunksize=4):
             for where, listed in found.items():
                 by_set[where].append(listed)
-    made = []
+    made, more = [], tile_sets.also("sprite")
     for where in range(SETS):
         order = {}
         for listed in sorted(by_set[where], key=len, reverse=True):
             for key in listed:
                 order.setdefault(key)
+        for key in sorted(more[where]):
+            order.setdefault((key & 0xFFFFFF, bool(key >> 24 & sprites.OPAQUE)))
         made.append(list(order))
     return made
 

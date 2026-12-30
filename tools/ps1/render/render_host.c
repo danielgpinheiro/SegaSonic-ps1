@@ -3,7 +3,7 @@
  *
  *    license:BSD-3-Clause
  *    --ps1-render DATA OUT [EVERY]: DATA is build/ps1pack. Each frame is drawn both ways; OUT gets 32 numbers a frame (render.py names
- *    them). --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
+ *    them). --ps1-render-missing PATH: what the sets lack, a line each: the set, what it is, its number. --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
  */
 #include "render_host.h"
 
@@ -30,6 +30,22 @@ static uint8_t *tiles[SETS], *sprites[SETS];
 static uint32_t set = ~0u, wanted_set, picture, every = 1;
 static struct { long frame; const char *path; } shots[SHOTS];
 static int shot_count;
+
+static const char *missing_path;
+static uint32_t missing[4096][3], missing_count;
+
+void render_missing(bool sprite, uint32_t which)
+{
+	for (uint32_t i = 0; i < missing_count; i++)
+		if (missing[i][0] == set && missing[i][1] == sprite && missing[i][2] == which)
+			return;
+	if (missing_count < 4096u)
+	{
+		missing[missing_count][0] = set;
+		missing[missing_count][1] = sprite;
+		missing[missing_count++][2] = which;
+	}
+}
 
 static uint8_t *load(const char *format, uint32_t number)
 {
@@ -183,6 +199,11 @@ int render_host_option(int argc, char **argv, int *index)
 		*index += 2;
 		return 1;
 	}
+	if (strcmp(argv[*index], "--ps1-render-missing") == 0 && *index + 1 < argc)
+	{
+		missing_path = argv[++*index];
+		return 1;
+	}
 	if (strcmp(argv[*index], "--ps1-render-at") == 0 && *index + 2 < argc && shot_count < SHOTS)
 	{
 		shots[shot_count].frame = atol(argv[*index + 1]);
@@ -213,4 +234,13 @@ void render_host_end(void)
 {
 	if (output)
 		fclose(output);
+	if (missing_path)
+	{
+		FILE *file = fopen(missing_path, "w");
+
+		for (uint32_t i = 0; file && i < missing_count; i++)
+			fprintf(file, "%02X %s %07X\n", (unsigned)missing[i][0], missing[i][1] ? "sprite" : "tile", (unsigned)missing[i][2]);
+		if (file)
+			fclose(file);
+	}
 }

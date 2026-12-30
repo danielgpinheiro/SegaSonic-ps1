@@ -96,6 +96,15 @@ def stage_sets(tables, stage):
     return sets
 
 
+def also(kind):
+    """{set: the numbers} of also.txt"""
+    listed = defaultdict(set)
+    for line in Path(__file__).with_name("also.txt").read_text().splitlines():
+        if not line.startswith("#") and line.split()[1] == kind:
+            listed[int(line.split()[0], 16)].add(int(line.split()[2], 16))
+    return listed
+
+
 def map_sets(tables):
     """{stage: the tile sets its block map names}"""
     maps = tables["stage_block_maps"]
@@ -150,6 +159,9 @@ def main():
         of_map = set().union(*(sets[number] for number in named[stage] if number < len(sets)))
         sizes[stage] = (of_map | stages[stage], len(stages[stage] - of_map))
     sizes[SCENES] = (set().union(*modes.values()), 0)
+    for number, more in also("tile").items():
+        tiles, beside = sizes[number]
+        sizes[number] = tiles | more, beside + len(more - tiles)
     for number, (tiles, beside) in sizes.items():
         size, kinds = write(OUT / f"tiles_{number:02x}.bin", graphics, tiles)
         print(f"{'stage ' + format(number, '02X') if number < STAGES else 'scenes'}: {len(tiles)} tiles, {len(tiles) / 8:.0f} KB, packed "

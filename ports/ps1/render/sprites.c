@@ -263,6 +263,7 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	if (!from)
 	{
 		render_counts.sprites_missing++;
+		render_missing(true, address | flags << 24);
 		data = file_all;
 		if (!(from = packed_of(data, address, flags)))
 			return NULL;
