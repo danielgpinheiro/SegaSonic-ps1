@@ -10,6 +10,8 @@ You need your own ROM set of SegaSonic The Hedgehog (the arcade's `sonic`, World
 | CMake, a C and C++ compiler | the game on the computer, which makes and checks the data | `brew install cmake`, Xcode's tools |
 | Python 3.10 or later with numpy | the converters | `python3 -m pip install numpy` |
 | `mipsel-none-elf-gcc` (16.x was used) | the PS1's program | PCSX-Redux's `tools/macos-mips` formulas, or any mipsel bare-metal GCC |
+| liblz4 | packing the sprites | `brew install lz4` |
+| `mkpsxiso` 2.x (2.30 was used) | the disc's image | https://github.com/Lameguy64/mkpsxiso/releases; on the `PATH`, or `MKPSXISO=` its path |
 | git | upstream's submodules, and psyqo, fetched at the pinned commit | |
 
 About 2 GB of disk. No emulator, no Sony tools or libraries.

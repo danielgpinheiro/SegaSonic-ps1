@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import liblz4
 import program
 
 ROOT = program.ROOT
@@ -32,7 +33,7 @@ ENTRY = "<IBBBxIHHHHH"              # sprites.dir's: address, words, rows, flags
 # the title's Sonic, the only frames of 8 bits a pixel (src/scenes/title.c: SPRITE_8_BITS): where their pixels are
 TITLE_8_BITS = ((0x089B04, 0x08D9AC), (0x205170, 0x228540))
 
-lz4 = ctypes.CDLL("/opt/homebrew/lib/liblz4.dylib")
+lz4 = liblz4.load()
 graphics = None
 
 

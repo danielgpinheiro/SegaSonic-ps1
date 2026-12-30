@@ -4,7 +4,7 @@ ways to go on tried from each of the best so far. The plays found are the contro
 tests/ps1/through: numbers of ours, no game data.
 Usage: play_through.py NAME [--players N] [--character ray|mighty] [--width N] [--tries N] [--until STAGES] [--seed N] [--most FRAMES]
   NAME: a level of scripts.LEVELS, stage_XX (hexadecimal; entered as the scripts stage_* do), or whole: START GAME to the ending
-Where nobody lives, or nothing goes on for 2,400 frames, it goes back some hundred frames and tries others, further each time. A whole game's
+Where nobody lives, or nothing goes on for 4,560 frames, it goes back some hundred frames and tries others, further each time. A whole game's
 play up to each stage's end is in build/ps1test/whole_Np.part, which --from goes on from."""
 import argparse
 import os
@@ -27,6 +27,7 @@ TOOL = Path(os.environ.get("SEARCH_TOOL", ROOT / "build/bin/segasonic_ps1_headle
 ASSETS = ROOT / "build/bin/segasonic.assets"
 CLEARED, SYSTEM, MODE, SCROLL, HEALTH, X, Y, FINISHED, UNLOCKED, END, HEALTH_2, HEALTH_3 = range(12)
 STEP = 24                 # frames of one try
+QUIET = 190               # tries without progress before it goes back (stage 4's machine breaks by itself after 3,600 frames)
 PLAY = 6                  # system_mode in the game
 DIRECTIONS = [(1, 0), (0.71, 0.71), (0, 1), (-0.71, 0.71), (-1, 0), (-0.71, -0.71), (0, -1), (0.71, -0.71)]
 
@@ -162,7 +163,7 @@ def main():
                 if whole and top[2][CLEARED] > furthest[0]:
                     (scripts.OUT.parent / f"whole_{asked.players}p.part").write_text(text(top[0]))
                 furthest, reached_at, falls = (int(top[2][CLEARED]), int(top[2][SCROLL])), len(top[0]), 0
-            if not alive or len(best[0][0]) - reached_at > 100:
+            if not alive or len(best[0][0]) - reached_at > QUIET:
                 falls += 1
                 if len(back) < 2 or falls > 40:
                     print("nobody lives")

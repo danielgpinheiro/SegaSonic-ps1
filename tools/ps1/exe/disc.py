@@ -1,6 +1,7 @@
 """The disc's image (mkpsxiso), and its files' numbers. FILES.TBL, a sector: "SSFT", how many, then the first sector and the bytes of
 each in the numbers' order: written once the first image says where they lie, into a second one."""
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 PACKED = ROOT / "build/ps1pack/disc"
 SCRIPTS = ROOT / "build/ps1test/scripts"
-MKPSXISO = Path(os.environ.get("MKPSXISO", ROOT.parent.parent / "third_party/mkpsxiso-2.30-Darwin/bin/mkpsxiso"))
+MKPSXISO = Path(os.environ.get("MKPSXISO") or shutil.which("mkpsxiso") or ROOT.parent.parent / "third_party/mkpsxiso-2.30-Darwin/bin/mkpsxiso")
 SETS = 19
 KINDS = ("STAGE", "TILES", "SOUND", "SPR")
 # (a stage's files one after another: read together)

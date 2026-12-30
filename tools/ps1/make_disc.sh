@@ -9,6 +9,9 @@ for tool in cmake cc git python3 mipsel-none-elf-gcc mipsel-none-elf-g++; do
     command -v "$tool" >/dev/null || { echo "$tool is not there: docs/ps1/BUILD.md says where to get it" >&2; exit 1; }
 done
 python3 -c 'import numpy' 2>/dev/null || { echo "Python's numpy is not there: python3 -m pip install numpy" >&2; exit 1; }
+python3 -c 'import sys; sys.path.insert(0, "tools/ps1/pack"); import liblz4; liblz4.load()'
+python3 -c 'import sys; sys.path.insert(0, "tools/ps1/exe"); import disc; sys.exit(not disc.MKPSXISO.exists())' ||
+    { echo "mkpsxiso is not there: on the PATH, or MKPSXISO=its/path (docs/ps1/BUILD.md)" >&2; exit 1; }
 if [ -n "$rom" ]; then
     mkdir -p rom
     if [ -d "$rom" ]; then
