@@ -1,7 +1,7 @@
 # The PS1 port's commands (the PC game is built with CMake: README.md)
 #   make host        the Mac's test programs
-#   make test-home   the home version's scripts on the PS1 configuration (about 6 minutes), and the image comparer
-#   make test-host   that and the arcade version's 98 scripts (about 6 minutes)
+#   make test-home   the home version's scripts on the PS1 configuration (about 5 minutes), and the image comparer
+#   make test-host   that and the arcade version's 98 scripts (about 5 minutes)
 #   make ps1-data    the PS1's data out of the assets, checked against the originals, with each stage's sizes (build/ps1pack)
 #   make test-logic  the logic compiled for the PS1, on the data as the PS1 has it, in the CPU simulator (about 10 minutes)
 #   make test-render the PS1's pictures against the game's, all 105 scripts, on a model of the GPU (about 10 minutes)
