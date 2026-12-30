@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds the PS1's program and its disc. Usage: make.py [test|release] [--ram 2|8] [--script NAME ...]
+"""Builds the PS1's program and its disc. Usage: make.py [test|release|debug] [--ram 2|8] [--script NAME ...]
   build/ps1/KIND/segasonic.elf, .exe, stage files; build/ps1/KIND/segasonic.bin and .cue, or one disc a script of the tests
   (build/ps1/test/discs/NAME.bin: the program, the stages' blocks and that script alone).
 The SDK (psyqo, in nugget) is a checkout of our own in build/nugget at the commit below."""
@@ -13,9 +13,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "sim"), str(HERE.parent / "pack"), str(HERE)]
+import art
 import blocks
 import build
 import disc
+import font
+import gen_version
 import overlays
 import prompts
 
@@ -33,7 +36,7 @@ CPP_INCLUDES = ["build/ps1", "build/ps1pack", "ports/ps1/platform", "ports/ps1/t
                 "build/nugget/third_party/EABase/include/Common"]
 OWN_NAMES = ("-Dsnprintf=game_snprintf", "-Dvsnprintf=game_vsnprintf")    # (the SDK has its own)
 NOT_ITS_SOUND = (ROOT / "console/jingle.c", ROOT / "src/sound/tables.c")    # (ports/ps1/sound/jingle.c, build/ps1pack/sound_ps1.c)
-HEAP_LEAST = 16 * 1024
+HEAP_LEAST = 6 * 1024     # (psyqo takes 56 bytes of it)
 FPU = re.compile(r"^[0-9a-f]+:\t([a-z.0-9]+)[^\n]*\$f[0-9]", re.M)
 
 
@@ -104,9 +107,16 @@ def program(kind, ram=2):
     folder.mkdir(parents=True, exist_ok=True)
     disc.header(OUT / "disc_files.h")
     prompts.make(OUT / "prompts.inc")
+    art.make(OUT / "art.inc")
+    font.make(OUT / "font.inc")
+    version = gen_version.version(str(ROOT))
+    (folder / "VERSION.TXT").write_text(version + "\n")
+    made = f'static const char kVersion[] = "V {version.upper()}";    /* made by tools/ps1/exe/make.py */\n'
+    if not (OUT / "version.inc").exists() or (OUT / "version.inc").read_text() != made:
+        (OUT / "version.inc").write_text(made)
     library = nugget()
     testing = kind.startswith("test")    # (test-NAME: one of its own, while another runs)
-    define = ["-DPS1_TEST"] if testing else []
+    define = ["-DPS1_TEST"] if testing else ["-DPS1_DEBUG"] if kind == "debug" else []
     game = [path for path in build.GAME if path.name not in build.NOT_ON_PS1 and path not in NOT_ITS_SOUND] + [ROOT / "ports/ps1/game/no_test_mode.c", ROOT / "ports/ps1/game/vitality.c", build.LIBC]
     game += [path for path in build.RUNTIME if path.name not in ("tables.c", "game_data.c")] + (build.TESTS if testing else [])
     objects = build.compile_all(game, "game", ("-Os", "-DSEGASONIC_VIDEO_PACKED", *OWN_NAMES), out=OUT / kind)
@@ -158,7 +168,7 @@ def said(folder):
 
 def main():
     asked = argparse.ArgumentParser()
-    asked.add_argument("kind", nargs="?", default="release", choices=("test", "release"))
+    asked.add_argument("kind", nargs="?", default="release", choices=("test", "release", "debug"))
     asked.add_argument("--ram", type=int, default=2)
     asked.add_argument("--script", nargs="*")
     asked = asked.parse_args()

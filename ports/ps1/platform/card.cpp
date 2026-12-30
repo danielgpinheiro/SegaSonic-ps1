@@ -13,6 +13,7 @@
 #include <psyqo/hardware/sio.hh>
 #include <psyqo/sio0-bus.hh>
 
+#include "art.hh"
 #include "buttons.h"
 #include "pause.hh"
 #include "platform.hh"
@@ -285,7 +286,7 @@ void begin(Job job) {
     s_writes = worth(copy.kept);
 }
 
-/* "SEGASONIC THE HEDGEHOG" as the BIOS's letters, and a ring for an icon (drawn here: no picture of the game's) */
+/* "SEGASONIC THE HEDGEHOG" as the BIOS's letters, and the icon: art/'s, or a ring drawn here */
 void titleSector(uint8_t *to) {
     static const char title[] = "SEGASONIC THE HEDGEHOG";
     static const uint16_t colours[4] = {0, 0x0000 | 0x8000, 0x02DF, 0x5BFF};
@@ -298,9 +299,10 @@ void titleSector(uint8_t *to) {
         to[4 + 2 * i] = static_cast<uint8_t>(letter >> 8);
         to[5 + 2 * i] = static_cast<uint8_t>(letter);
     }
-    __builtin_memcpy(to + 0x60, colours, sizeof colours);
+    if (!ps1::iconColours(to + 0x60)) __builtin_memcpy(to + 0x60, colours, sizeof colours);
 }
 void iconSector(uint8_t *to) {
+    if (ps1::iconPixels(to)) return;
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
             const int across = 2 * x - 15, along = 2 * y - 15, far = across * across + along * along;

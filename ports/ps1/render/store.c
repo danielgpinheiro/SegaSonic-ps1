@@ -61,6 +61,15 @@ uint32_t store_blocks(const uint8_t *first_sector)
 	return ((const struct head *)first_sector)->blocks;
 }
 
+uint32_t store_taken(void)
+{
+	uint32_t taken = store.slot_first;
+
+	for (uint32_t i = store.slot_first; i < store.slot_count; i++)
+		taken += store.holds[i] != NOWHERE;
+	return taken;
+}
+
 static uint8_t want_of(const struct block *block)
 {
 	const uint32_t bins = block->bins >> store.route;    /* bit 0: here, 1: the next stretch, 2: the one after */

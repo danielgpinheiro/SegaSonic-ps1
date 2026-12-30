@@ -5,6 +5,7 @@
  */
 #include "card.hh"
 #include "cd.hh"
+#include "debug.hh"
 #include "fiber.hh"
 #include "gpu.hh"
 #include "pads.hh"
@@ -76,6 +77,7 @@ void platform_stage_start(uint32_t stage) {
     }
     ps1::cdRead(of.file, 0, (static_cast<uint32_t>(of.end - of.start) + 2047) / 2048, of.start);
     psyqo::Kernel::flushCache();
+    ps1::debugRoom(of.end, stage == PLATFORM_TITLE);
 }
 
 /* the data were linked with the program */
@@ -93,6 +95,7 @@ void ps1::gameStart() {
 }
 
 void ps1::gameFrame() {
+    debugFrame();
     soundWatch();
     if (!testPlays()) {
         soundVolume(console_window_settings.volume);

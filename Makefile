@@ -6,6 +6,7 @@
 #   make test-logic  the logic compiled for the PS1, on the data as the PS1 has it, in the CPU simulator (about 10 minutes)
 #   make test-render the PS1's pictures against the game's, all 105 scripts, on a model of the GPU (about 10 minutes)
 #   make ps1         the PS1's program (build/ps1); make test-ps1 plays the scripts on it in PCSX-Redux
+#   make debug       the same with the debug overlay, L2 + R2 shows and hides it (build/ps1/debug)
 #   make test-disc   the same at the console's pace: no sprite may come late from the disc with one player
 #   make test-duck   a dozen scripts in DuckStation with the console's BIOS, when no other DuckStation runs
 #   make test-card  the memory card: made, read again, refused, full, damaged, pulled out (about 3 minutes)
@@ -14,7 +15,7 @@ PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-duck test-card prove
+.PHONY: debug host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-duck test-card prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
@@ -49,6 +50,9 @@ test-pads:
 
 ps1:
 	$(PYTHON) tools/ps1/exe/make.py release
+
+debug:
+	$(PYTHON) tools/ps1/exe/make.py debug
 
 test-ps1:
 	$(PYTHON) tools/ps1/exe/run.py --jobs 12

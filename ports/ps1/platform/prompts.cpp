@@ -7,10 +7,7 @@
 #include "prompts.hh"
 
 #include "buttons.h"
-
-extern "C" {
-#include "../render/packets.h"
-}
+#include "text.hh"
 
 #include "prompts.inc"
 
@@ -37,14 +34,8 @@ static void draw(strand &to, uint32_t what, int left, int top) {
 void ps1::promptsAdd(uint32_t picture) {
     if (console_controls_row(0) < 0 || !packet_room(8)) return;
     const uint8_t(*const mine)[BUTTONS_EACH] = buttons_of[console_controls_player()];
-    const uint32_t y = picture ? RENDER_PICTURE_Y : 0;
     strand added;
-    strand_start(&added);
-    uint32_t *const to = packet_add(&added, 4);
-    to[0] = GP0_AREA_START | y << 10;
-    to[1] = GP0_AREA_END | (RENDER_WIDTH - 1u) | (y + RENDER_HEIGHT - 1u) << 10;
-    to[2] = GP0_OFFSET | y << 11;
-    to[3] = GP0_MASK;
+    overStart(added, picture);
     for (int action = 0; action < ACTIONS; action++) {
         int x = CONSOLE_CONTROLS_BUTTON_X;
         const int top = console_controls_row(action) * 8 - 4;
@@ -55,7 +46,5 @@ void ps1::promptsAdd(uint32_t picture) {
         }
         if (action <= ACTION_RIGHT) draw(added, BUTTON_COUNT + action, x, top);
     }
-    *uploads_strand.last &= ~0xFFFFFFu;    /* (it was the list's end) */
-    strand_join(&uploads_strand, &added);
-    *uploads_strand.last |= 0xFFFFFFu;
+    overEnd(added);
 }

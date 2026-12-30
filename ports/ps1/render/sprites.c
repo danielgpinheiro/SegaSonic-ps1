@@ -124,6 +124,15 @@ void sprites_frame_start(uint32_t frame)
 	store_frame(frame, render_route(), render_characters());
 }
 
+uint32_t sprites_cells_taken(void)
+{
+	uint32_t taken = 0;
+
+	for (uint32_t page = 0; page < PAGES; page++)
+		taken += 256u - free_cells[page];
+	return taken;
+}
+
 void sprites_memory(uint8_t *unpack, uint32_t bytes)
 {
 	unpack_room = unpack;

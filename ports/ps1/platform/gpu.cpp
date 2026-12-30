@@ -13,12 +13,15 @@
 #include <psyqo/hardware/gpu.hh>
 #include <psyqo/kernel.hh>
 
+#include "art.hh"
 #include "cd.hh"
+#include "debug.hh"
 #include "platform.hh"
 #include "prompts.hh"
 #include "sound.hh"
 #include "stack.hh"
 #include "test_run.hh"
+#include "text.hh"
 
 extern "C" {
 #include "../render/render.h"
@@ -96,41 +99,32 @@ void blackPictures() {
     }
 }
 
-/* a set is read, or what a stage begins with, the pictures black: after half a second eight dots turn at the bottom right, a step each tenth */
+/* a set is read, or what a stage begins with, the pictures black: after a while the loading picture moves at the bottom right (art.cpp) */
 uint16_t s_signLine;
 uint32_t s_signLines;
+bool s_signSeen;
 
 void sign() {
-    static const uint8_t places[8][2] = {{6, 0}, {10, 2}, {12, 6}, {10, 10}, {6, 12}, {2, 10}, {0, 6}, {2, 2}};
     const uint16_t now = ps1::lines();
-    const uint32_t before = s_signLines;
     s_signLines += static_cast<uint16_t>(now - s_signLine);
     s_signLine = now;
-    const uint32_t step = s_signLines / 1573;
-    if (step < 5 || step == before / 1573) return;
-    ps1::gpuWait();
-    psyqo::Hardware::GPU::Ctrl = 0x04000000;
-    for (uint32_t dot = 0; dot < 8; dot++) {
-        const uint32_t age = (step - dot) & 7, bright = age < 6 ? 28 - 4 * age : 4, two = (bright << 10 | bright << 5 | bright) * 0x10001u;
-        for (uint32_t y = 0; y < 512; y += 256) {
-            command(0xA0000000u);
-            command((y + 196 + places[dot][1]) << 16 | (292 + places[dot][0]));
-            command(2u << 16 | 2u);
-            command(two);
-            command(two);
-        }
-    }
+    if (s_signLines < ps1::kLoadingAfter) return;
+    ps1::loadingDraw(s_signLines - ps1::kLoadingAfter, !s_signSeen);
+    s_signSeen = true;
 }
 
 void signOn() {
-    if (!s_signLines) s_signLine = ps1::lines();
+    s_signLine = ps1::lines();
     ps1::cdWaitHook(sign);
 }
 
 void signOff() {
     ps1::cdWaitHook(nullptr);
-    if (s_signLines / 1573 >= 5) blackPictures();
-    if (video_state.settings.display_on) s_signLines = 0;
+    if (s_signSeen) blackPictures();
+    if (video_state.settings.display_on) {
+        s_signLines = 0;
+        s_signSeen = false;
+    }
 }
 
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
@@ -205,6 +199,7 @@ void setLoad() {
     /* the songs, the lists and the room to unpack in; the packed sprites get the rest, whole or as blocks (store.h) */
     uint32_t words, unpack;
     render_memory_needs(wanted, &words, &unpack);
+    words += ps1::kDebugWords;
     uint8_t *const end = __arena_end - ps1::soundSet(s_allSongs ? DISC_SOUND_ALL : DISC_SOUND(wanted), __arena_start, __arena_end);
     uint8_t *const lists = end - words * 8;
     render_memory(reinterpret_cast<uint32_t *>(lists), words, lists - unpack, unpack);
@@ -221,6 +216,7 @@ void setLoad() {
     } else {
         store_open(__arena_start, __arena_start + index, (room - index) / STORE_BLOCK, false);
     }
+    ps1::debugArena(room - index);
 }
 
 void blocksStart(const store_read &read) {
@@ -257,6 +253,8 @@ void shown() {
     const uint16_t from = ps1::lines();
     render_picture(static_cast<int>(s_picture), console_bitmap_hidden());
     ps1::promptsAdd(s_picture);
+    ps1::stampAdd(s_picture);
+    ps1::debugAdd(s_picture);
     ps1::g_drawLines = static_cast<uint16_t>(ps1::lines() - from);
     ps1::g_drawFrame = static_cast<uint32_t>(game_frames());
     s_pending = true;
@@ -294,6 +292,9 @@ static void interruptsOff() {
 
 void ps1::gpuStart() {
     interruptsOff();
+    /* 224 of the 240 lines psyqo shows: palettes lie under each picture */
+    psyqo::Hardware::GPU::Ctrl = 0x07000000u | 24u | 248u << 10;
+    if (!testCompares()) signOn();    /* (the power on's reads: the pictures are black) */
     soundStart(__arena_start, !testCompares());
     if (!cdFileSize(DISC_SPR(RENDER_SCENES))) {
         game_hooks.frame_shown = shownNot;
@@ -303,8 +304,6 @@ void ps1::gpuStart() {
     cdRead(DISC_SPR_ALL, 0, 1, s_allHead);
     game_hooks.frame_shown = shown;
     game_hooks.sprites_due = render_sprites_due;
-    /* 224 of the 240 lines psyqo shows: palettes lie under each picture */
-    psyqo::Hardware::GPU::Ctrl = 0x07000000u | 24u | 248u << 10;
 }
 
 /* for the tests: every block there in the frame that asks for it */
@@ -325,6 +324,7 @@ bool ps1::gpuSend(uint32_t next) {
     s_picture = next;
     if (!s_pending) return false;
     s_pending = false;
+    debugShown();
     const render_made *const made = render_taken();
     for (uint32_t i = 0; i < made->upload_count; i++) {
         const auto &one = made->uploads[i];

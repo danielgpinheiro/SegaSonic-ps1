@@ -9,7 +9,7 @@ The game itself is the same: the logic is upstream's C, and its whole state is t
 | A stick, the cross or a mouse in place of a trackball | `docs/ps1/CONTROLS.md` |
 | Menus, options, continues, TIME ATTACK, stage select, English captions | upstream's home version |
 | No test mode, no coins | a cabinet's |
-| Loads between the title, player select and the stages; dots turn at the bottom right | a disc |
+| Loads between the title, player select and the stages; a small picture moves at the bottom right (`BUILD.md`) | a disc |
 | The mixing of water, glass and lights is by halves; a few edges are a pixel off | `docs/ps1/RENDER_DIFFS.md` |
 | The sounds are ADPCM samples, the synthesizer's instruments too | the PS1 has no FM chip; pitches, levels and times are the game's own |
 | Some samples are at a lower rate, in the stages whose sounds are more than 508 KB | the sound memory |

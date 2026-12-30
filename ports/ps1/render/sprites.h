@@ -55,6 +55,8 @@ void sprites_power_on(void);
 void sprites_frame_start(uint32_t frame);
 /* The frame of a sprite in VRAM, brought there when it is not ('soon': for the next picture). NULL: not now */
 const struct sprite_frame *sprite_frame_get(uint32_t address, uint32_t flags, bool soon);
+/* cells that have something, the tiles', the characters' and the bitmap's too: of 128 bytes each */
+uint32_t sprites_cells_taken(void);
 /* the cells of 16 x 16 pixels (4 halfwords x 16 lines) of a rectangle of VRAM for something else, or back */
 void sprites_memory(uint8_t *unpack, uint32_t bytes);
 void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take);

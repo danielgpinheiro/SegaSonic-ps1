@@ -33,6 +33,7 @@ void ps1_call_on_stack(void (*function)(), void *top);    /* render/call_on_stac
 
 namespace ps1 {
 volatile SoundTime g_soundTime;
+uint32_t g_soundEnd = 0x1010;
 }
 
 namespace {
@@ -201,7 +202,7 @@ void ps1::soundStart(uint8_t *room, bool timed) {
     if (!bytes) return;
     cdRead(DISC_SOUND_COMMON, 0, sectors(bytes), room);
     chipWrite(SOUND_PS1_START, room, bytes);
-    s_commonEnd = SOUND_PS1_START + bytes;
+    g_soundEnd = s_commonEnd = SOUND_PS1_START + bytes;
     sound_places(nullptr);
     sound_songs(nullptr);
     if (!timed) {
@@ -278,6 +279,7 @@ uint32_t ps1::soundSet(uint32_t file, uint8_t *room, uint8_t *end) {
     __builtin_memcpy(s_places, room + kHeadBytes, sizeof s_places);
     __builtin_memcpy(end - taken, room + 2048, songs);
     chipWrite(s_commonEnd, room + 2048 + sectors(songs) * 2048, own);
+    g_soundEnd = s_commonEnd + own;
     sound_places(reinterpret_cast<const uint16_t *>(s_places));
     sound_songs(songs ? reinterpret_cast<const uint32_t *>(end - taken) : nullptr);
     if (file == DISC_SOUND_ALL) sound_songs_start();

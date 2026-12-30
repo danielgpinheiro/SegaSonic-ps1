@@ -40,6 +40,7 @@ static inline const uint8_t *store_pixels(const struct store_frame *frame)
 void store_open(const uint8_t *index, uint8_t *slots, uint32_t count, bool there);
 uint32_t store_index_bytes(const uint8_t *first_sector);
 uint32_t store_blocks(const uint8_t *first_sector);
+uint32_t store_taken(void);    /* blocks that are in memory */
 
 /* a frame starts: where the route is and who plays */
 void store_frame(uint32_t now, uint32_t route, uint8_t characters);

@@ -35,5 +35,6 @@ struct SoundTime {
     uint32_t latest;            /* the most a batch was late: a pass of SOUND_BATCH_COUNTS without one would be heard */
 };
 extern volatile SoundTime g_soundTime;
+extern uint32_t g_soundEnd;     /* the chip's memory is taken up to here */
 
 }  // namespace ps1

@@ -242,6 +242,13 @@ static bool title_logo_up(void)
 	return game->title_scene_built != 0u && game->title_timer > 0;
 }
 
+#ifdef SEGASONIC_PS1
+bool console_title_shown(void)
+{
+	return game->system_mode == MODE_TITLE && title_logo_up();
+}
+#endif
+
 /* @cheviman over the title's (C) SEGA 1992, ending where it ends: a watermark (Sebas). The menu's lines erase
    the row each frame: it is written after them */
 static void draw_signature(void)

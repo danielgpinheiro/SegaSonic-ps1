@@ -6,6 +6,9 @@ rom/
 assets/
 build/
 
+# Pictures of your own for the loading screen and the memory card (docs/ps1/BUILD.md)
+art/
+
 __pycache__/
 
 # Local Claude Code settings

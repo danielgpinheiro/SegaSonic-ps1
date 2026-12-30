@@ -158,7 +158,7 @@ def cases(on):
 def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("--on", choices=("redux", "duckstation"), default="redux")
-    asked.add_argument("--jobs", type=int, default=4)
+    asked.add_argument("--jobs", type=int, default=8)
     asked.add_argument("cases", nargs="*")
     asked = asked.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)

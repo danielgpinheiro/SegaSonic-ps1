@@ -1,5 +1,7 @@
 # Testing
 
+`python3 tools/ps1/exe/idle.py` leaves the release alone for two hours of the game (PCSX-Redux) and compares what it does with the PC build left alone.
+
 `make test-host` runs everything the Mac can. `make test-home` is its short part (4 minutes): run it before each commit.
 
 `make test-logic` (10 minutes, after a `make test-home`, whose scripts and references it uses) runs the logic compiled for the

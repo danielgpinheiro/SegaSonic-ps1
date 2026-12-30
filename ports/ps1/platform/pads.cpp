@@ -149,6 +149,8 @@ static uint32_t actionsOf(int player, Pad of, int roll[2]) {
     return s_pads.getPadType(of) == psyqo::AdvancedPad::PadType::Mouse ? mouse(player, of, roll) : pad(player, of, roll);
 }
 
+uint32_t ps1::padsHeld() { return s_pads.isPadConnected(Pad::Pad1a) ? held(Pad::Pad1a) : 0; }
+
 uint8_t ps1::padsKind(uint32_t port) {
     const Pad first = port ? Pad::Pad2a : Pad::Pad1a, second = port ? Pad::Pad2b : Pad::Pad1b, third = port ? Pad::Pad2c : Pad::Pad1c;
     if (!s_pads.isPadConnected(first) || s_pads.isPadConnected(second) || s_pads.isPadConnected(third)) return 0xFF;

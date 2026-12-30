@@ -25,6 +25,17 @@ tools/ps1/make_disc.sh PATH_TO_YOUR_ROM_SET      # a folder with its files, or a
 It takes some minutes, most of it once. The disc is `build/ps1/release/segasonic.bin` with its `.cue`. The same sources and tools give the same
 bytes.
 
+**Pictures of your own** (they show the game's characters, so they are not in git; Python's `pillow` is needed for them). In a folder `art/`:
+`loading.gif` (any animation on one plain colour) moves at the bottom right while the disc is read, and `card_icon.png` (or `.webp`) is the memory
+card's icon. Without them it is eight turning dots and a ring. A card that has the game's file already keeps its icon.
+
+The title shows at the bottom left which commit the program was made from (`-DIRTY`: with changes of your own); `VERSION.TXT` on the disc has it too.
+So the image's bytes are the same only from the same commit, the same ROM set and the same pictures.
+
+`make debug` makes `build/ps1/debug/segasonic.cue`: the same game with a box at the top right, counted each second: pictures shown a second, and what
+is taken of the RAM, the VRAM and the sound chip's RAM (without its first 4 KB, which it uses itself). L2 and R2 together hide it and show it again.
+Its box takes 8 KB of the sprites' memory.
+
 It is not licensed: no Sony text or logo is in it. An emulator plays it; a console needs what lets it start such discs.
 
 ## Playing

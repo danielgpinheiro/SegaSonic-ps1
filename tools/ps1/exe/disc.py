@@ -80,7 +80,7 @@ def master(folder, image, files):
 <track type="data">
 <identifiers system="PLAYSTATION" application="PLAYSTATION" volume="SEGASONIC" volume_set="SEGASONIC" publisher="HOMEBREW" data_preparer="MKPSXISO" creation_date="{DATE}00" modification_date="{DATE}00"/>
 <directory_tree>
-{entry("SYSTEM.CNF", work / "SYSTEM.CNF")}{entry("FILES.TBL", work / "FILES.TBL")}{entry("SSONIC.EXE", folder / "segasonic.exe")}<dir name="DATA" date="{DATE}">
+{entry("SYSTEM.CNF", work / "SYSTEM.CNF")}{entry("FILES.TBL", work / "FILES.TBL")}{entry("SSONIC.EXE", folder / "segasonic.exe")}{entry("VERSION.TXT", folder / "VERSION.TXT")}<dir name="DATA" date="{DATE}">
 {inside}</dir>
 {entry("PAD.BIN", work / "PAD.BIN")}</directory_tree>
 </track>

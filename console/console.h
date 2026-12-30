@@ -212,6 +212,8 @@ extern bool console_ps1_lines;
 
 /* The title, the ranking or OPTIONS is on screen: the memory card is written then */
 bool console_out_of_game(void);
+/* SegaSonic's emblem is up, with or without the menu */
+bool console_title_shown(void);
 #endif
 
 #define CONSOLE_PAUSE_ITEMS     2

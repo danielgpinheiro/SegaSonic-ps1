@@ -1,7 +1,7 @@
 # The memory card (phase 9.5)
 
-`ports/ps1/platform/card.cpp`, one block (file `BASLUS-00000SEGASONIC`, shown as SEGASONIC THE HEDGEHOG with a ring for an icon, drawn by the
-program: no picture of the game's).
+`ports/ps1/platform/card.cpp`, one block (file `BASLUS-00000SEGASONIC`, shown as SEGASONIC THE HEDGEHOG with the icon in
+`art/`, or a ring drawn by the program: `BUILD.md`).
 
 **Kept:** the game's 384 bytes as the cabinet's battery kept them (settings, bookkeeping, rankings: `game_saved_get`), TIME ATTACK's best
 times, CONTINUES, TRACKBALL, VIBRATION, VOLUME, the title's song, and each player's buttons.
