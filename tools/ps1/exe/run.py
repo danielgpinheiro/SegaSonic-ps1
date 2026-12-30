@@ -6,6 +6,7 @@ references of the home version (make test-home). Usage: run.py [--pictures | --p
 Exit 0 when all are the same."""
 import argparse
 import contextlib
+import json
 import os
 import shutil
 import struct
@@ -269,6 +270,7 @@ def main():
     asked.add_argument("--cd", nargs="+", metavar="FAULT", help='a run for each: what every Nth sector suffers, "S 5": S skipped, L taken so late that the next ones are lost, D the drive is silent from then on, E an error, '
                        "R the drive is not ready, B a wrong bit, P each Nth read\'s Pause is refused; a small letter: the check that finds it is off, and the run is right when it fails. The scripts come after --")
     asked.add_argument("--kind", default="test", help="test-NAME: a program of its own, while another run has the test's")
+    asked.add_argument("--results", type=Path, metavar="FILE", help="[[the script, the fault, right, its line]] as JSON, for another program")
     asked = asked.parse_args()
     names = asked.scripts or sorted(path.stem for path in disc.SCRIPTS.glob("*.ssi"))
     folder = make.OUT / (asked.kind if asked.ram == 2 else f"{asked.kind}{asked.ram}")
@@ -309,9 +311,13 @@ def main():
 
     with ThreadPoolExecutor(1 if asked.on == "duckstation" else asked.jobs) as pool:
         jobs = [(name, fault) for name in names for fault in asked.cd or [None]]
-        for good, line in pool.map(one, jobs):
+        results = []
+        for (name, fault), (good, line) in zip(jobs, pool.map(one, jobs)):
             wrong += not good
+            results.append((name, fault, good, line))
             print(line, flush=True)
+        if asked.results:
+            asked.results.write_text(json.dumps(results))
     print(f"{len(jobs) - wrong} of {len(jobs)} {'runs with a fault right' if asked.cd else 'scripts the same'} on {asked.on} with {asked.ram} MB")
     return wrong != 0
 

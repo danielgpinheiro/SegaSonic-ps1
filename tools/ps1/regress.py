@@ -3,7 +3,7 @@
   regress.py fast [-k REG-018 ...]    what needs no emulator (make test-fast)
   regress.py full [-k REG-018 ...]    that, and the program in the emulators (make test-full)
   --no-build                          the programs as they are; --json FILE: the results for another program
-PASS; FAIL: the problem is back; KNOWN: a problem that is listed as open, still there; SKIPPED: what it needs is not there, it says nothing.
+PASS; FAIL: the problem is back; KNOWN: a problem listed as open or accepted, still there and no worse; SKIPPED: what it needs is not there, it says nothing.
 Exit 0 only when none fails and none was left out for a build that failed."""
 import argparse
 import json
@@ -33,12 +33,12 @@ def play(test):
     try:
         note = test.run() or ""
         state = "PASS"
-        if test.known:
-            note = f"listed as open, and it passes: look at the entry. {note}"
+    except lib.Open as why:
+        state, note = "KNOWN", str(why)
     except lib.Skipped as why:
         state, note = "SKIPPED", str(why)
     except lib.Failed as why:
-        state, note = "KNOWN" if test.known else "FAIL", f"{test.number} failed: {test.symptom}: {why}"
+        state, note = "FAIL", f"{test.number} failed: {test.symptom}: {why}"
     except (Exception, SystemExit) as error:    # (a broken test is no pass)
         last = traceback.extract_tb(error.__traceback__)[-1]
         state, note = "FAIL", f"{test.number} failed: {test.symptom}: the test itself: {error!r} ({Path(last.filename).name}:{last.lineno})"

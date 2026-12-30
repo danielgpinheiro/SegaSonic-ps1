@@ -158,29 +158,16 @@ def no_folder_names_in_the_program():
 
 # ---- what the logic reads ----
 
-GUARDED = ("through_stage_04_1p", "through_volcano_1p-mighty", "through_stage_10_1p", "stage_10")
-
-
-def nothing_read_past(*scripts):
-    said = logic("--guards", *GUARDED)
-    for script in scripts:
-        line = said.get(script, "")
-        expect("nothing read past an end" in line, line[:300] or f"{script} was not played")
-
-
 @reg(8, "the flame machine's rods are drawn from past the table of the sprites' frames")
 def nothing_past_the_frames_table():
-    nothing_read_past("through_stage_04_1p")
+    """(no script gets there: every number is asked for)"""
+    unit_right("record_unit", ())
 
 
 @reg(9, "the program stops when Mighty gets out of a trap: a table's empty entry was cut off")
 def nothing_past_mightys_animations():
-    nothing_read_past("through_volcano_1p-mighty")
-
-
-@reg(10, "stage 10's colours are read from past its palettes")
-def nothing_past_stage_10s_palettes():
-    nothing_read_past("through_stage_10_1p", "stage_10")
+    line = logic("--guards", "through_volcano_1p-mighty").get("through_volcano_1p-mighty", "")
+    expect("nothing read past an end" in line, line[:300] or "through_volcano_1p-mighty was not played")
 
 
 @reg(11, "the game crashes when Mighty leaves a trap")

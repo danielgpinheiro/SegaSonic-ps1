@@ -23,19 +23,22 @@ class Skipped(Exception):
     pass
 
 
+class Open(Exception):
+    """the problem is still there, listed as open or accepted, and no worse than it was"""
+
+
 class Test:
-    def __init__(self, number, symptom, run, tier, known):
-        self.number, self.symptom, self.run, self.tier, self.known = number, symptom, run, tier, known
+    def __init__(self, number, symptom, run, tier):
+        self.number, self.symptom, self.run, self.tier = number, symptom, run, tier
         self.name = f"{number} {run.__name__}"
 
 
 TESTS = []
 
 
-def reg(number, symptom, tier="fast", known=False):
-    """known: a problem that is still there. The test then fails, and is listed as KNOWN; one that passes says so, to be looked at"""
+def reg(number, symptom, tier="fast"):
     def add(run):
-        TESTS.append(Test(f"REG-{number:03}", symptom, run, tier, known))
+        TESTS.append(Test(f"REG-{number:03}", symptom, run, tier))
         return run
     return add
 
@@ -57,7 +60,7 @@ def once(function):
             if mine[1] is None:
                 try:
                     mine[1:] = [True, function(*args)]
-                except (Failed, Skipped) as error:
+                except (Failed, Skipped, Open) as error:
                     mine[1:] = [False, error]
         if not mine[1]:
             raise mine[2]
