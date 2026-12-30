@@ -1,5 +1,6 @@
 """Levels 1 to 3: the program and the disc as they are built, the data, and pieces of the port on this computer. Nothing here starts an emulator."""
 import contextlib
+import os
 import re
 import struct
 import subprocess
@@ -14,7 +15,7 @@ from lib import (ASSETS, BIN, HERE, OUT, PACK, PS1, ROOT, SCRIPTS, SIMULATOR, Fa
 KINDS = ("release", "test")
 SMALL_GPU = ("ports/ps1/render/cells.c", "ports/ps1/render/sets.c", "ports/ps1/common/lz4_block.c", "tools/ps1/render/gpu_model.c", "libraries")
 # (what no script of the few drawn here shows is drawn by make test-render, all 105)
-DRAWN = ("menus", "death", "ice_1p", "stage_05", "stage_11", "stage_06", "through_opening_1p", "through_stage_0C_1p", "through_stage_0B_1p-ray", "through_ice_1p", "through_desert_1p")
+DRAWN = tuple(os.environ.get("REGRESS_DRAWN", "").split()) or ("menus", "death", "ice_1p", "stage_05", "stage_11", "stage_06", "through_opening_1p", "through_stage_0C_1p", "through_stage_0B_1p-ray", "through_ice_1p", "through_desert_1p")
 
 
 def text(path):
@@ -509,7 +510,7 @@ def unpacking_is_quick():
 def what_a_fresh_clone_needs():
     """(the clone itself is made in the full command)"""
     make = text("tools/ps1/pack/make.py")
-    for word in ("census.py", "sound.py", "scripts.py"):
+    for word in ('"tools/ps1/census/census.py"', '"tools/ps1/census/sound.py"', '"tools/ps1/test/scripts.py"'):
         expect(word in make, f"make ps1-data does not make what {word} gives")
     listed = tool("git", "ls-files", "tools", "ports", "tests", "CMakeLists.txt", "Makefile")[1].splitlines()
     ours = set(listed)
