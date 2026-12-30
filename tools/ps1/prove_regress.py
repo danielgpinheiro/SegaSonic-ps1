@@ -18,7 +18,7 @@ from threading import Lock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests/ps1/regress"))
-from breaks import BREAKS, EXE, HOST    # noqa: E402
+from breaks import BREAKS, EXE, FULL_BREAKS, HOST    # noqa: E402
 
 WORKSPACE = ROOT.parents[1]
 PROOF = ROOT / "build/regress/proof.json"
@@ -84,7 +84,7 @@ def test(here, number, tier, drawn):
     if not out.exists():
         return "ERROR", text[-600:]
     rows = json.loads(out.read_text())
-    bad = [row for row in rows if row["state"] != "PASS"]
+    bad = [row for row in rows if row["state"] not in ("PASS", "KNOWN")]
     return (bad or rows)[0]["state"], (bad or rows)[0]["note"]
 
 
@@ -97,7 +97,7 @@ def make(here, steps):
 
 
 def prove(here, number, tier):
-    one, began, kept = BREAKS[number], time.time(), {}
+    one, began, kept = (BREAKS if tier == "fast" else FULL_BREAKS)[number], time.time(), {}
     for name, old, new in one.edits:
         path = here / name
         kept.setdefault(path, path.read_bytes())
@@ -118,7 +118,7 @@ def prove(here, number, tier):
         with_it = f"the build refuses it: {refused[-300:]}"
     else:
         state, with_it = test(here, number, tier, one.drawn)
-        good = state in ("FAIL", "KNOWN") and "the test itself" not in with_it and "the build:" not in with_it
+        good = state == "FAIL" and "the test itself" not in with_it and "the build:" not in with_it
         if not good:
             with_it = f"{state} with the problem put back: {with_it}"
     for path, raw in kept.items():
@@ -127,7 +127,7 @@ def prove(here, number, tier):
     if wrong := make(here, one.steps):
         return False, f"does not build again: {wrong}"
     state, without = test(here, number, tier, one.drawn)
-    if state != "PASS":
+    if state not in ("PASS", "KNOWN"):    # (KNOWN: listed as open, and no worse than it was)
         return False, f"{with_it}\n    and without the problem: {state} {without}"
     return good, f"{with_it} ({time.time() - began:.0f} s)"
 
@@ -145,7 +145,7 @@ def main():
         import full    # noqa: F401
     import lib
     there = {int(one.number[4:]) for one in lib.TESTS if one.tier == asked.tier}
-    numbers = [int(one.removeprefix("REG-")) for one in asked.numbers] or sorted(there & set(BREAKS))
+    numbers = [int(one.removeprefix("REG-")) for one in asked.numbers] or sorted(there & set(BREAKS if asked.tier == "fast" else FULL_BREAKS))
     queue = SimpleQueue()
     for number in numbers:
         queue.put(number)
@@ -161,7 +161,7 @@ def main():
                     return
                 good, text = prove(here, number, asked.tier)
                 with said:
-                    results[f"REG-{number:03}"] = {"proven": good, "how": text.replace(str(here), "").replace(str(ROOT), "")}
+                    results[f"REG-{number:03}{' full' if asked.tier == 'full' else ''}"] = {"proven": good, "how": text.replace(str(here), "").replace(str(ROOT), "")}
                     print(f"{'PROVEN  ' if good else 'UNPROVEN'} REG-{number:03}: {text}", flush=True)
         finally:
             if not asked.keep:

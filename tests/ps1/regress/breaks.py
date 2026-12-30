@@ -31,6 +31,8 @@ def flipped(raw):
     return raw[:middle] + bytes((raw[middle] ^ 0xFF,)) + raw[middle + 1:]
 
 
+CD, GPU, GAME, SOUND = (f"ports/ps1/platform/{name}.cpp" for name in ("cd", "gpu", "game", "sound"))
+
 BREAKS = {
     # disc
     6: Break([(DISC, 'folder / "discs" / f"{named or script}.bin"', 'folder / f"{named or script}.bin"')]),
@@ -39,6 +41,7 @@ BREAKS = {
     # program
     8: Break([("src/game.h", "if (tile >= SPRITE_FRAME_RECORDS * 8u)", "if (tile >= 0x10000u)")]),
     9: Break([(PACK + "program.py", "while piece.data[end:end + 4] == bytes(4):", "while False:")], pack("blocks")),
+    # (its test is in full.py)
     10: Break([("src/system/main.c", "if (game->stage == 0x10u && source ==", "if (game->stage == 0xFFu && source ==")]),
     11: Break([("src/player/carried_states.c", "if (current_object->animation != NULL)", "if (true)")], HOST),
     12: Break([(PACK + "overlays.py", "            if other.stages is None:\n                file =", "            if other.stages is None:\n                continue\n                file =")], EXE),
@@ -57,6 +60,7 @@ BREAKS = {
     21: Break([(RENDER, "	side->from = side->first;\n	side->u_from = 0;\n	best = 1 << 30;", "	best = 1 << 30;")]),
     22: Break([(RENDER, "level >= (uint32_t)mix.count || clip->x0 >= clip->x1 || clip->y0 >= clip->y1", "level >= (uint32_t)mix.count")]),
     23: Break([("ports/ps1/platform/gpu.cpp", "words = (w * h + 1) / 2;", "words = w * h / 2;")]),
+    24: Break([(RENDER, "					cells_close(draw);\n					palette = palette_for(draw->layer->slot, number);", "					palette = palette_for(draw->layer->slot, number);")], HOST, "menus ice_1p"),
     25: Break([(RENDER, "across.end - across.first > 1000", "across.end - across.first > 100000"), (RENDER, "down.end - down.first > 490", "down.end - down.first > 100000")]),
     26: Break([(SPRITES, "cells[page][row & 15u] |= taken[page][row & 15u] & bit;", "cells[page][row & 15u] |= bit;")]),
     27: Break([(SETS, "which == RENDER_SCENES ? 98304u", "which == RENDER_SCENES ? 16384u")], HOST, "menus"),
@@ -102,4 +106,35 @@ BREAKS = {
     69: Break([(PLAY, "PadType = 'Keyboard'", "PadType = 'Auto'")]),
     71: Break([(MAKE, "fcntl.LOCK_EX if building else fcntl.LOCK_SH", "fcntl.LOCK_SH")]),
     72: Break([(RUN, " and blanks < %d and", " and os.time() < %d and")]),
+}
+
+# the ones of full.py; a number that is in fast.py too has another one there. The emulators' programs are made by the tests themselves
+RELEASE = ((PY, "tools/ps1/exe/make.py", "release"),)
+SLOWLY = Break([(GPU, "constexpr uint32_t kReadBlocks = 4;", "constexpr uint32_t kReadBlocks = 1;")])
+EVERY_ROW = Break([(RENDER, "		if (!(text_rows >> y & 1u))\n			continue;", "		text_rows = ~0u;")])
+WATCHED = Break([(SOUND, "    if (static_cast<uint16_t>(line - s_looked) < 100) return;\n", "")])
+
+FULL_BREAKS = {
+    1: Break([(GPU, "void ps1::gpuStart() {\n    interruptsOff();", "void ps1::gpuStart() {\n    (void)interruptsOff;")], RELEASE),
+    2: Break([(CD, "        if (m_abort) return false;\n", "        if (aborted()) return true;\n")]),
+    3: Break([(CD, "if (s_read.m_checked == s_job.count) {", "if (s_read.m_checked == s_job.count && !s_read.m_error) {")]),
+    4: Break([(CD, "== due.sum || unchecked('b')", "== due.sum || true")]),
+    5: Break([(CD, "        m_unclean = true;\n", ""), (CD, "        s_job.rest = kSecond / 2;", "        s_job.rest = 0;"), (CD, "s_read.m_error ? kSecond / 10 : 1", "0")]),
+    10: BREAKS.pop(10),
+    29: Break([("ports/ps1/platform/pause.cpp", "    fiberYield();    /* (the frame's list went", "    /* (the frame's list went")]),
+    30: Break([(GPU, "    psyqo::Hardware::GPU::Ctrl = 0x07000000u | 24u | 248u << 10;\n", "")], RELEASE),
+    39: Break([(SPRITES, " && render_set() != 17u)", ")")]),
+    41: SLOWLY,
+    42: SLOWLY,
+    45: WATCHED,
+    46: WATCHED,
+    50: Break([(GAME, "    if (s_picture) s_picture();\n    ps1::fiberYield();\n", "    if (s_picture) s_picture();\n"), (GAME, "    ps1::cardFrame();\n}", "    ps1::cardFrame();\n    ps1::fiberYield();\n}")], RELEASE),
+    51: Break([("ports/ps1/platform/rumble.cpp", "{0x01, 0x44, 0x00, 0x01}", "{0x01, 0x44, 0x00, 0x00}")], RELEASE),
+    54: Break([(RENDER, "				if (mirror | over)", "				if (true)")]),
+    56: Break([(RENDER, "		if (u1 > 255u || v1 > 255u)\n		{\n			quad_add(&draw->turned, (int16_t)x", "		if (true)\n		{\n			quad_add(&draw->turned, (int16_t)x")]),
+    58: EVERY_ROW,
+    59: EVERY_ROW,
+    60: Break([("tools/ps1/sim/build.py", "    data, resident = blocks.make(objects, guards)\n    # (the tables' pointers are the data's; the program's own, without a value, give way)\n", ""), ("tools/ps1/sim/build.py", "    objects[objects.index(of_tables)] = weak\n", "    objects[objects.index(of_tables)] = weak\n    data, resident = blocks.make(objects, guards)\n")]),
+    73: Break([(GAME, "    if (!testPlays()) {\n        soundVolume", "    if (!testOpen()) {\n        soundVolume")]),
+    74: Break([("ports/ps1/platform/test_run.cpp", "        s_read += more;\n", "")]),
 }

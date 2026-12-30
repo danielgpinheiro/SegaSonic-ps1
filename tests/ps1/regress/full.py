@@ -2,6 +2,7 @@
 session runs one; without them, SKIPPED. Times are the emulators' own, not this computer's, and the same each time: the bounds are what was measured
 on 2026-12-30, with what is written beside them on top. The programs are kinds of their own (build/ps1/test-regress-*), removed at the end."""
 import json
+import os
 import re
 import shutil
 import struct
@@ -16,7 +17,8 @@ from pathlib import Path
 import fast
 from lib import HERE, PS1, ROOT, SCRIPTS, TESTS, Failed, Open, Skipped, expect, make, need, once, reg, tool
 
-import run    # noqa: E402  (lib has made its folder known)
+import disc    # noqa: E402  (lib has made their folder known)
+import run    # noqa: E402
 
 PLAY = [sys.executable, ROOT / "tools/ps1/exe/run.py"]
 WAITS = 180    # s another session's DuckStation is waited for
@@ -71,7 +73,10 @@ def played(tests, play):
         for group, names in getattr(test.run, "uses", {}).items():
             wanted[group] |= set(names)
     try:
-        with ThreadPoolExecutor(len(tests)) as pool:
+        with ThreadPoolExecutor(len(tests) + 1) as pool:
+            if wanted["paced"] and Path(run.REDUX).exists():    # (the longest: it has its seats first)
+                pool.submit(group, "paced", "--paced")
+                time.sleep(0.5)
             yield from zip(tests, pool.map(play, tests))
     finally:
         for path in (*PS1.glob("test-regress-*"), *(PS1 / "run").glob("*regress-*")):
@@ -372,7 +377,7 @@ def the_timers_lost_interrupts():
 @reg(60, "a fresh clone does not build", "full")
 def a_fresh_clone_makes_the_disc():
     """as docs/ps1/BUILD.md says it, with the files git has, as they are here. (psyqo is taken from build/nugget: no network)"""
-    need(ROOT / "rom", ROOT / "build/nugget")
+    need(ROOT / "rom", ROOT / "build/nugget", disc.MKPSXISO)
     listed = tool("git", "ls-files", "-z")[1].split("\0")
     base = ROOT.parents[1] / "work/worktrees"
     base.mkdir(parents=True, exist_ok=True)
@@ -392,7 +397,8 @@ def a_fresh_clone_makes_the_disc():
             tool("cp", "-cRp", ROOT / "build/nugget", clone / "build/nugget")
             seats.take(8)
             try:
-                done = subprocess.run([clone / "tools/ps1/make_disc.sh", (ROOT / "rom").resolve()], cwd=clone, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                done = subprocess.run([clone / "tools/ps1/make_disc.sh", (ROOT / "rom").resolve()], cwd=clone, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                      env={**os.environ, "MKPSXISO": str(disc.MKPSXISO)})
             finally:
                 seats.give(8)
             expect(done.returncode == 0, f"make_disc.sh ended with {done.returncode}: {(done.stdout + done.stderr)[-500:]}")
