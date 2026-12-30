@@ -9,7 +9,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from lib import (ASSETS, BIN, HERE, OUT, PACK, PS1, ROOT, SCRIPTS, SIMULATOR, Failed, Open, Skipped, code, elf, expect, home, logic, names, need, none_of, once, python, reg, rows, tool,
+from lib import (ASSETS, BIN, HERE, OUT, PACK, PS1, ROOT, SCRIPTS, SIMULATOR, Failed, Skipped, code, elf, expect, home, logic, names, need, none_of, once, python, reg, rows, tool,
                  unit_right)
 
 KINDS = ("release", "test")
@@ -466,9 +466,7 @@ int main() {{
 @reg(76, "the first build in a fresh clone fails now and then: several threads compile one library")
 def one_thread_compiles():
     _, said = python("tests/ps1/regress/encoder_threads.py")
-    expect(said.isdigit(), said[-300:])
-    if int(said) > 1:
-        raise Open(f"{said} threads of six compile adpcm_encode.dylib, some at the same time: another make ps1-data gets past it")
+    expect(said == "1", f"{said[-300:]} threads of six compile adpcm_encode.dylib, some at the same time")
 
 
 @reg(47, "SOUND TEST is silent for some songs")

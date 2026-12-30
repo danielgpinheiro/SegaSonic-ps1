@@ -19,6 +19,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -61,16 +62,19 @@ def tool(name):
 
 
 _encoder = None
+_encoder_made = threading.Lock()    # (threads ask for it at the same time: one compiles it, the others wait)
 
 
 def encoder():
     global _encoder
-    if not _encoder:
-        library, source = OUT / "adpcm_encode.dylib", HERE / "adpcm_encode.c"
-        if not library.exists() or library.stat().st_mtime < source.stat().st_mtime:
-            subprocess.run(["cc", "-O3", "-shared", "-fPIC", source, "-o", library], check=True)
-        _encoder = ctypes.CDLL(str(library))
-        _encoder.adpcm_encode.restype = ctypes.c_uint64
+    with _encoder_made:
+        if not _encoder:
+            library, source = OUT / "adpcm_encode.dylib", HERE / "adpcm_encode.c"
+            if not library.exists() or library.stat().st_mtime < source.stat().st_mtime:
+                subprocess.run(["cc", "-O3", "-shared", "-fPIC", source, "-o", library], check=True)
+            made = ctypes.CDLL(str(library))
+            made.adpcm_encode.restype = ctypes.c_uint64
+            _encoder = made
     return _encoder
 
 

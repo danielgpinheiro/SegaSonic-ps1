@@ -224,10 +224,9 @@ def the_pause_shows_the_frame():
 
 @reg(75, "parts of the pause's rows with words stay in colour", "full")
 def the_pauses_rows_are_grey():
-    beside = paused()[1]
-    expect(beside <= 414, f"{beside} pixels beside the words are in colour, 414 is what it was")
-    if beside:
-        raise Open(f"{beside} pixels beside the words are in colour, in a scene that moves")
+    _, beside, words = paused()
+    expect(beside == 0, f"{beside} pixels beside the words are in colour, in a scene that moves")
+    expect(words == 948, f"{words} pixels where the words are are not the frame's in grey, the words have 948 (ice_1p 2500, which stands still, has as many)")
 
 
 START, DOWN = 3, 6
@@ -404,11 +403,8 @@ def a_fresh_clone_makes_the_disc():
             tool("cp", "-cRp", ROOT / "build/nugget", clone / "build/nugget")
             seats.take(8)
             try:
-                for _ in range(2):
-                    done = subprocess.run([clone / "tools/ps1/make_disc.sh", (ROOT / "rom").resolve()], cwd=clone, capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                                          env={**os.environ, "MKPSXISO": str(disc.MKPSXISO)})
-                    if done.returncode == 0 or "adpcm_encode.dylib" not in done.stdout + done.stderr:
-                        break    # (else it is REG-076, which has a test of its own and goes away the second time)
+                done = subprocess.run([clone / "tools/ps1/make_disc.sh", (ROOT / "rom").resolve()], cwd=clone, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                      env={**os.environ, "MKPSXISO": str(disc.MKPSXISO)})
             finally:
                 seats.give(8)
             expect(done.returncode == 0, f"make_disc.sh ended with {done.returncode}: {(done.stdout + done.stderr)[-1800:]}")

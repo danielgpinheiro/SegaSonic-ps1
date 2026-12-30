@@ -18,15 +18,15 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 |---|---|---|---|---|---|
 | Disc reading and the disc's image | 7 | 7 | 0 | 0 | 0 |
 | Program, memory and what the logic reads | 10 | 10 | 0 | 0 | 0 |
-| Drawing: lists, textures, video memory | 14 | 11 | 2 | 1 | 0 |
+| Drawing: lists, textures, video memory | 14 | 12 | 2 | 0 | 0 |
 | Data made at build time | 5 | 4 | 1 | 0 | 0 |
 | Sprites from the disc in time | 7 | 5 | 0 | 1 | 1 |
 | Sound | 7 | 6 | 0 | 1 | 0 |
 | Pads, stick, mouse, vibration | 4 | 4 | 0 | 0 | 0 |
 | Speed | 6 | 5 | 0 | 1 | 0 |
-| Building it | 5 | 3 | 1 | 1 | 0 |
+| Building it | 5 | 4 | 1 | 0 | 0 |
 | The tests themselves | 11 | 8 | 2 | 1 | 0 |
-| **All** | **76** | **63** | **6** | **6** | **1** |
+| **All** | **76** | **65** | **6** | **4** | **1** |
 
 ## Disc reading and the disc's image
 
@@ -72,7 +72,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | REG-028 | Remains of sprites that erase others | the mask bits of the frame before were left | `cf379e2` `render/render.c` | CC 04:24 | Mac | fixed | medium | fast: `the_mask_bits_are_cleared`, proven; by hand: 10 |
 | REG-029 | The pause showed the frame before in grey | the picture on show was taken for the one just made | `78086d3` `platform/gpu.cpp` | CC 10:18-10:24 | PX | fixed | high | full: `the_pause_shows_the_frame`, proven |
 | REG-030 | The first loading picture jumped 8 lines at boot | the display's 224 lines were set after the first reads | `e58b72b` `platform/gpu.cpp` | CC 15:41-15:44 | DS | fixed | high | full: `the_first_picture_has_its_place`, proven; by hand: 3 |
-| REG-075 | Parts of the pause's rows with words stay in colour (a red patch beside PAUSE in the volcano) | the frame is drawn a second time for the words, from a state that already moved on, and what changed is taken for the words | none | the test of REG-029, 2026-12-30 | PX | open | high | full: `the_pauses_rows_are_grey`, the problem is there and it sees it |
+| REG-075 | Parts of the pause's rows with words stay in colour (a red patch beside PAUSE in the volcano) | the frame is drawn a second time for the words, from a state that already moved on, and what changed is taken for the words | `platform/pause.cpp` (`first`): drawn without the words too, and compared with that | the test of REG-029, 2026-12-30 | PX | fixed | high | full: `the_pauses_rows_are_grey`, proven |
 
 ## Data made at build time
 
@@ -136,7 +136,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | REG-061 | The same source gives another disc in another folder, with the user's folder names in it | `__FILE__` in the SDK's asserts | `3b051a9` `tools/ps1/exe/make.py` | CC 12:08 | build | fixed | high | fast: `no_folder_names_in_the_program`, proven |
 | REG-062 | The Mac's menu picture changed | the PS1's version text was given to the Mac's program too | `501ecb4` `CMakeLists.txt` | CC 05:41 | Mac | fixed | high | fast: `the_menus_picture`, proven |
 | REG-063 | The guide named the wrong ROM set, and an install line failed | written from memory | `8e5f312`, `0a0c47e` `docs/ps1/BUILD.md` | CC 17:37-17:39 | docs | fixed | high | fast: `the_guides_rom_set`, proven |
-| REG-076 | The first build in a fresh clone fails now and then (`adpcm_encode.dylib`, the linker) | six threads find the encoder's library missing and each compiles it, into one file | none; the same command again gets past it | the test of REG-060, 2026-12-30: once in 4 clones, and 7 of 60 compiles made at once | build | open | high | fast: `one_thread_compiles`, the problem is there and it sees it |
+| REG-076 | The first build in a fresh clone fails now and then (`adpcm_encode.dylib`, the linker) | six threads find the encoder's library missing and each compiles it, into one file | `tools/ps1/pack/sounds.py` (`encoder`): a lock, one thread compiles it | the test of REG-060, 2026-12-30: once in 4 clones, and 7 of 60 compiles made at once | build | fixed | high | fast: `one_thread_compiles`, proven |
 
 ## The tests themselves
 

@@ -3,8 +3,9 @@
  *
  *    license:BSD-3-Clause
  *    As the PC's port does (ports/sdl/main.c, run_pause): the frame as it stands in grey, with the words in the game's font on it in
- *    colour, and the sound held. The frame is drawn once more with the words; where they are, the pixels that changed are theirs. The
- *    grey is made by the CPU, a line at a time from the shown picture to the hidden one, in about a tenth of a second.
+ *    colour, and the sound held. The frame is drawn twice more, without the words and with them: the pixels that changed are theirs. Not
+ *    against the shown picture: what is drawn now has already moved on from it. The grey is made by the CPU, a line at a time from the
+ *    shown picture to the hidden one, in about a tenth of a second.
  */
 #include "pause.hh"
 
@@ -45,9 +46,9 @@ uint16_t grey(uint32_t pixel) {
     return static_cast<uint16_t>(g << 10 | g << 5 | g);
 }
 
-/* a line of the words: what they changed as it is now, the rest grey */
-void mix(uint16_t *to, const uint16_t *plain, const uint16_t *words, uint32_t wide) {
-    for (uint32_t x = 0; x < wide; x++) to[x] = (plain[x] ^ words[x]) & 0x7FFF ? words[x] & 0x7FFF : grey(plain[x]);
+/* a line of the words: what they changed as it is now, the rest what lies under them in grey */
+void mix(uint16_t *to, const uint16_t *plain, const uint16_t *words, const uint16_t *under, uint32_t wide) {
+    for (uint32_t x = 0; x < wide; x++) to[x] = (plain[x] ^ words[x]) & 0x7FFF ? words[x] & 0x7FFF : grey(under[x]);
 }
 
 void write(uint32_t row, const char *text, uint16_t attribute) {
@@ -83,10 +84,11 @@ void question(bool shown) {
 
 void words(bool shown) { s_asks.lines ? question(shown) : console_pause_text(shown); }
 
-/* a row of the text that has words */
-bool wordsIn(uint32_t row) {
+/* a row of the text that has a question's words: anywhere in it */
+bool askedIn(uint32_t row) {
+    if (!s_asks.lines) return false;
     if (row == CONSOLE_PAUSE_MENU_ROW || row == CONSOLE_PAUSE_MENU_ROW + 2) return true;
-    return s_asks.lines ? row >= kFirst && row < kFirst + 2 * s_asks.count && !(row & 1) : row == 2;
+    return row >= kFirst && row < kFirst + 2 * s_asks.count && !(row & 1);
 }
 
 void drawWords(uint32_t picture) {
@@ -95,21 +97,43 @@ void drawWords(uint32_t picture) {
     words(false);
 }
 
-/* the hidden picture from the frame that is shown */
-void first(uint32_t hidden) {
+/* the hidden picture from the shown one, in grey; a question's words stay (the shown picture is what is drawn now: pauseAsk) */
+void greyPicture(uint32_t hidden) {
     alignas(4) uint16_t line[RENDER_WIDTH], written[RENDER_WIDTH];
     const uint32_t from = top(hidden ^ 1), to = top(hidden);
-    drawWords(hidden);
     for (uint32_t y = 0; y < RENDER_HEIGHT; y++) {
         ps1::gpuRead(line, 0, from + y, RENDER_WIDTH, 1);
-        if (wordsIn(y / 8)) {
+        if (askedIn(y / 8)) {
             ps1::gpuRead(written, 0, to + y, RENDER_WIDTH, 1);
-            mix(line, line, written, RENDER_WIDTH);
+            mix(line, line, written, line, RENDER_WIDTH);
         } else {
             for (auto &pixel : line) pixel = grey(pixel);
         }
         render_upload_now(line, 0, to + y, RENDER_WIDTH, 1);
     }
+}
+
+/* the hidden picture from the frame that is shown */
+void first(uint32_t hidden) {
+    if (s_asks.lines) {
+        drawWords(hidden);
+        greyPicture(hidden);
+        return;
+    }
+    constexpr uint32_t kTops[] = {2 * 8, kMenu, kMenu + 16};    /* PAUSE and the items */
+    alignas(4) uint16_t plain[3][8][kWide], written[kWide], shown[kWide];
+    const uint32_t from = top(hidden ^ 1), to = top(hidden);
+    ps1::gpuDrawNow(hidden);
+    for (uint32_t at = 0; at < 3; at++) ps1::gpuRead(plain[at][0], kLeft, to + kTops[at], kWide, 8);
+    drawWords(hidden);
+    for (uint32_t at = 0; at < 3; at++)
+        for (uint32_t y = 0; y < 8; y++) {
+            ps1::gpuRead(written, kLeft, to + kTops[at] + y, kWide, 1);
+            ps1::gpuRead(shown, kLeft, from + kTops[at] + y, kWide, 1);
+            mix(plain[at][y], plain[at][y], written, shown, kWide);
+        }
+    greyPicture(hidden);
+    for (uint32_t at = 0; at < 3; at++) render_upload_now(plain[at][0], kLeft, to + kTops[at], kWide, 8);
 }
 
 /* and from the pause's own with the other choice: what lies under its words is drawn again */
@@ -121,7 +145,7 @@ void other(uint32_t hidden) {
     drawWords(hidden);
     for (uint32_t item = 0; item < kItems; item++) {
         ps1::gpuRead(written[0], kLeft, to + kMenu + 16 * item, kWide, 8);
-        for (uint32_t y = 0; y < 8; y++) mix(plain[item][y], plain[item][y], written[y], kWide);
+        for (uint32_t y = 0; y < 8; y++) mix(plain[item][y], plain[item][y], written[y], plain[item][y], kWide);
     }
     ps1::gpuCopy(top(hidden ^ 1), to);
     for (uint32_t item = 0; item < kItems; item++) render_upload_now(plain[item][0], kLeft, to + kMenu + 16 * item, kWide, 8);

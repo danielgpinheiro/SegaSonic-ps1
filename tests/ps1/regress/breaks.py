@@ -96,6 +96,7 @@ BREAKS = {
                ("ports/ps1/common/lz4_block.S", "	sltiu  $at, length, 24\n	beqz   $at, match_long", "	sltiu  $at, length, 30000\n	beqz   $at, match_long")]),
     # building
     60: Break([(PACK + "make.py", 'ROOT / "tools/ps1/census/sound.py"', 'ROOT / "tools/ps1/census/" / "sounds.py"')]),
+    76: Break([(PACK + "sounds.py", "    with _encoder_made:\n", "    if True:\n")]),
     62: Break([("CMakeLists.txt", 'sonic_game_ps1 PUBLIC SEGASONIC_CONSOLE SEGASONIC_PS1 SEGASONIC_VERSION="${PROJECT_VERSION}"', 'sonic_game_ps1 PUBLIC SEGASONIC_CONSOLE SEGASONIC_PS1 SEGASONIC_VERSION="PS1"')], HOST),
     63: Break([("docs/ps1/BUILD.md", "MAME's `sonic` (Japan, rev. C)", "the arcade's `sonic` (World)")]),
     # the tests
@@ -125,6 +126,8 @@ FULL_BREAKS = {
     5: Break([(CD, "        m_unclean = true;\n", ""), (CD, "        s_job.rest = kSecond / 2;", "        s_job.rest = 0;"), (CD, "s_read.m_error ? kSecond / 10 : 1", "0")]),
     10: BREAKS.pop(10),
     29: Break([(GPU, "uint32_t ps1::gpuHidden() { return s_picture ^ 1u; }", "uint32_t ps1::gpuHidden() { return s_picture; }")]),
+    75: Break([("ports/ps1/platform/pause.cpp", "    if (s_asks.lines) {\n        drawWords(hidden);", "    if (true) {\n        drawWords(hidden);"),
+               ("ports/ps1/platform/pause.cpp", "    if (!s_asks.lines) return false;\n", "    if (!s_asks.lines && row == 2) return true;\n")]),
     30: Break([(GPU, "    psyqo::Hardware::GPU::Ctrl = 0x07000000u | 24u | 248u << 10;\n", "")], RELEASE),
     39: Break([(SPRITES, " && render_set() != 17u)", ")")]),
     # (single speed)
