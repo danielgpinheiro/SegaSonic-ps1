@@ -15,6 +15,7 @@ python3 tools/ps1/prove_regress.py REG-031       # its problem put back in a cop
 
 - Before changing a part of the program, read its entries in the list. Six problems came back once already, each time through a change elsewhere.
 - Run `make test-fast` before every commit, and `make test-full` before saying that a feature is done.
+  On this computer `.git/hooks/pre-commit` runs it by itself and stops the commit when a test fails (a clone does not have the hook).
 - Every new problem gets an entry and a test in the same commit as its fix. The test has to fail before the fix and pass after it; put the problem
   in `tests/ps1/regress/breaks.py`, so that this can be shown again.
 - Never edit, weaken, skip or delete a test, or change a stored number, to get a pass without asking the user.
