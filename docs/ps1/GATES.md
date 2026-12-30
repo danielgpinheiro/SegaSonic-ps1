@@ -7,7 +7,7 @@ a console must say is marked "you".
 |---|---|
 | 6: played at 60 fps with pad, stick and mouse, the controls approved | ready; **the controls are for you to approve** |
 | 7: event logs match, songs play and loop, 60 fps holds | the logs and songs pass; **the listening is yours**; the speed as in Gate 8 |
-| 8: every stage finished with every character, scripts match, a table of the worst frames and memory | passed in the emulators: all plays match the PC's; the frames over a field are in the table, and some sprites come late (decision 3) |
+| 8: every stage finished with every character, scripts match, a table of the worst frames and memory | passed in the emulators: all plays match the PC's; the frames over a field are in the table, and some sprites come late (decision 3, accepted) |
 | 9: the full game alone and by three; saves survive a power cycle | passed in the emulators, by scripted players |
 | 10: release candidate on real hardware; only source and tools published | a candidate is there; **hardware is yours**; the source and tools are public since 2026-12-30 |
 
@@ -17,9 +17,9 @@ a console must say is marked "you".
 
 | # | What | What I did meanwhile, and recommend |
 |---|---|---|
-| 1 | **Memory budgets.** Code and state are 251 KB over the plan's first numbers and no reserve is kept free (the table below) | Accept it. The total is under 2 MB in every stage, the tests measure it, and sprites give way by themselves. To have a reserve back, sprites would get less and three players more late ones |
+| 1 | **Memory budgets.** Code and state are 251 KB over the plan's first numbers and no reserve is kept free (the table below) | **Accepted by the user, 2026-12-30.** The total is under 2 MB in every stage, the tests measure it, and sprites give way by themselves. To have a reserve back, sprites would get less and three players more late ones |
 | 2 | **The mixing by halves**: water, glass and lights a little lighter or darker than on the board (`RENDER_DIFFS.md`) | Accept it. Nearer costs the GPU a third of a field more in the ice stages |
-| 3 | **Late sprites with two and three players**: a character's last picture stays for some frames | Accept it for now. The next step would be stronger packing of the characters, not a limit of players |
+| 3 | **Late sprites with two and three players**: a character's last picture stays for some frames | **Accepted by the user, 2026-12-30.** If it is taken up again, the next step is stronger packing of the characters, not a limit of players |
 | 4 | **How the ball feels**, with cross, stick and mouse | Try OPTIONS > TRACKBALL |
 | 5 | **Writing to upstream's author** (`PROPOSAL.md`) | Nothing was sent. It waits for you. The source is public since 2026-12-30, as you asked: `danielgpinheiro/SegaSonic-ps1`, branch `ps1`, no game data and no disc |
 
