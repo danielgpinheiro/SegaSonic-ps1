@@ -20,6 +20,10 @@ signed byte, and goes by the square of them: a player is at top speed on the gro
   swapped, and the menus' ACCEPT is never left without one. The pictures are Kenney's Input Prompts Pixel (CC0), upstream's own; the
   build makes rows of one colour of them (`tools/ps1/pack/prompts.py`).
 - Players 2 and 3: port 2, or a multitap in port 1 (A, B, C).
+- **OPTIONS > VIBRATION** (on at first): a DualShock shakes when its player loses vitality, longer and stronger the more it was. The board has
+  nothing of the kind: `rumble.cpp` only reads the game's state, and a test plays without it. A pad right in port 1 or 2, not in a multitap. The
+  first analog pads with one motor get the way they know. Not felt on a real pad yet.
+- **A controller that is pulled out** leaves its player standing; put in again it goes on, as on a PC (`play.py --unplugged`).
 - Kept on the memory card (`docs/ps1/CARD.md`).
 
 What only a person can say: whether the numbers feel right. They are `BALL_START` and `BALL_RISE` in `ball.h`, and the ones in OPTIONS.

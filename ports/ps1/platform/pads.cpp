@@ -9,6 +9,7 @@
 
 #include "ball.h"
 #include "buttons.h"
+#include "rumble.hh"
 
 #include <psyqo/advancedpad.hh>
 
@@ -148,6 +149,12 @@ static uint32_t actionsOf(int player, Pad of, int roll[2]) {
     return s_pads.getPadType(of) == psyqo::AdvancedPad::PadType::Mouse ? mouse(player, of, roll) : pad(player, of, roll);
 }
 
+uint8_t ps1::padsKind(uint32_t port) {
+    const Pad first = port ? Pad::Pad2a : Pad::Pad1a, second = port ? Pad::Pad2b : Pad::Pad1b, third = port ? Pad::Pad2c : Pad::Pad1c;
+    if (!s_pads.isPadConnected(first) || s_pads.isPadConnected(second) || s_pads.isPadConnected(third)) return 0xFF;
+    return static_cast<uint8_t>(s_pads.getPadType(first));
+}
+
 bool ps1::padsWantPause() {
     const bool wanted = s_wantPause;
     s_wantPause = false;
@@ -196,6 +203,7 @@ void ps1::padsFrame() {
         game_controls.trackball_y[player] = static_cast<uint16_t>(game_controls.trackball_y[player] + roll[1]);
         held |= actions;
     }
+    rumbleGame();
     if (waits) held = jumps = starts = 0;
     pressed = held & ~s_before;
     s_before = held;

@@ -10,6 +10,7 @@
 #include "pads.hh"
 #include "pause.hh"
 #include "platform.hh"
+#include "rumble.hh"
 #include "sound.hh"
 #include "test_run.hh"
 
@@ -93,7 +94,10 @@ void ps1::gameStart() {
 
 void ps1::gameFrame() {
     soundWatch();
-    if (!testPlays()) soundVolume(console_window_settings.volume);
+    if (!testPlays()) {
+        soundVolume(console_window_settings.volume);
+        rumbleField();
+    }
     if (s_leaves) {
         s_leaves = false;
         fiberStart(playAgain);

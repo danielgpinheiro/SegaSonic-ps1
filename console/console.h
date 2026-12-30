@@ -43,6 +43,9 @@ typedef struct
 	double ball_friction; /* and loses this many counts a frame more */
 	char name[CONSOLE_NAME_LENGTH + 1];    /* MULTIPLAYER > NAME: this device's player's, as the rooms show it */
 	bool room_code;       /* MULTIPLAYER > ROOM CODE: a room hosted asks for a code, which its page shows */
+#ifdef SEGASONIC_PS1
+	bool vibration;       /* VIBRATION: a DualShock's motors, when a player loses vitality */
+#endif
 	bool changed;
 } console_window;
 

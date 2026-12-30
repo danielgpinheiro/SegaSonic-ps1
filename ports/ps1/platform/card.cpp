@@ -95,12 +95,12 @@ Told now(uint32_t port, uint32_t sector, uint8_t *data, bool write) {
 
 /* ---- what is kept ---- */
 
-constexpr uint16_t kVersion = 1;
+constexpr uint16_t kVersion = 2;
 
 struct Kept {
     uint8_t game[GAME_SAVED_BYTES];
     uint32_t levels[CONSOLE_LEVELS], run[CONSOLE_LEVELS];
-    int16_t volume, title_music, continues, stick_roll, stick_dead_zone, key_roll, mouse_speed, ball_drag, ball_friction, ball_rolls_on;    /* the ball's in 1/1000 */
+    int16_t volume, title_music, continues, stick_roll, stick_dead_zone, key_roll, mouse_speed, ball_drag, ball_friction, ball_rolls_on, vibration;    /* the ball's in 1/1000 */
     uint8_t buttons[BUTTONS_PLAYERS][ACTIONS][BUTTONS_EACH];
 };
 
@@ -156,6 +156,7 @@ void gather(Kept &to) {
     to.ball_drag = thousandths(of.ball_drag);
     to.ball_friction = thousandths(of.ball_friction);
     to.ball_rolls_on = of.ball_rolls_on;
+    to.vibration = of.vibration;
     __builtin_memcpy(to.buttons, buttons_of, sizeof to.buttons);
 }
 
@@ -176,6 +177,7 @@ void giveBack(const Kept &from) {
     to.ball_drag = from.ball_drag / 1000.0;
     to.ball_friction = from.ball_friction / 1000.0;
     to.ball_rolls_on = from.ball_rolls_on != 0;
+    to.vibration = from.vibration != 0;
     __builtin_memcpy(buttons_of, from.buttons, sizeof from.buttons);
 }
 

@@ -554,12 +554,18 @@ enum
 	OPTION_SOUND_TEST,
 	OPTION_STAGE_SELECT,
 	OPTION_BACK,
+#ifdef SEGASONIC_PS1
+	OPTION_VIBRATION,
+#endif
 	OPTION_COUNT
 };
 
 static const char *const option_names[OPTION_COUNT] = {
 	"DIFFICULTY", "VITALITY", "CONTINUES", "VIDEO", "WINDOW", "FULL SCREEN", "PIXELS", "WIDE", "VSYNC",
 	"INTEGER SCALE", "FPS", "VOLUME", "CONTROLS", "TRACKBALL", "SOUND TEST", "STAGE SELECT", "BACK"
+#ifdef SEGASONIC_PS1
+	, "VIBRATION"
+#endif
 };
 
 static const char *const pixels_names[CONSOLE_PIXELS_KINDS] = {
@@ -596,7 +602,7 @@ static const int video_options[] = { OPTION_WINDOW, OPTION_FULL_SCREEN, OPTION_P
 
 #ifdef SEGASONIC_PS1
 static const int ps1_options[] = {
-	OPTION_DIFFICULTY, OPTION_VITALITY, OPTION_CONTINUES, OPTION_CONTROLS, OPTION_TRACKBALL, OPTION_VOLUME,
+	OPTION_DIFFICULTY, OPTION_VITALITY, OPTION_CONTINUES, OPTION_CONTROLS, OPTION_TRACKBALL, OPTION_VIBRATION, OPTION_VOLUME,
 	OPTION_SOUND_TEST, OPTION_STAGE_SELECT, OPTION_BACK
 };
 #endif
@@ -617,7 +623,11 @@ static bool video_open;    /* the VIDEO page is on screen, in OPTIONS' place */
 
 console_window console_window_settings = { .window_scale = 3, .wide = CONSOLE_WIDE_OFF, .vsync = true, .volume = 5,
 	.title_music = 0x01, .continues = 3, .stick_roll = 30, .stick_dead_zone = 15, .key_roll = 30, .mouse_speed = 0.35, .ball_rolls_on = true,
-	.ball_drag = 0.98, .ball_friction = 0.3 };
+	.ball_drag = 0.98, .ball_friction = 0.3,
+#ifdef SEGASONIC_PS1
+	.vibration = true,
+#endif
+};
 
 static int option_choice;    /* the line chosen on the page shown */
 static int option_travel, option_wait, value_travel, value_wait;
@@ -666,6 +676,11 @@ static void option_value(int option, char *text)
 		}
 		value = console_window_settings.continues;
 		break;
+#ifdef SEGASONIC_PS1
+	case OPTION_VIBRATION:
+		strcpy(text, console_window_settings.vibration ? "< ON  >" : "< OFF >");
+		return;
+#endif
 	case OPTION_WINDOW:
 		value = console_window_settings.window_scale;
 		break;
@@ -843,6 +858,12 @@ static void change_option(int option, int step)
 		console_window_settings.vsync = !console_window_settings.vsync;
 		console_window_settings.changed = true;
 		break;
+#ifdef SEGASONIC_PS1
+	case OPTION_VIBRATION:
+		console_window_settings.vibration = !console_window_settings.vibration;
+		console_window_settings.changed = true;
+		break;
+#endif
 	case OPTION_INTEGER_SCALE:
 		console_window_settings.integer_scale = !console_window_settings.integer_scale;
 		console_window_settings.changed = true;

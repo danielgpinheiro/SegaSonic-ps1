@@ -11,6 +11,7 @@
 #include "fiber.hh"
 #include "gpu.hh"
 #include "pads.hh"
+#include "rumble.hh"
 #include "sound.hh"
 #include "test_run.hh"
 
@@ -54,20 +55,30 @@ void write(uint32_t row, const char *text, uint16_t attribute) {
     while (*text) video_text_word(video_text_cell(column++, row), static_cast<uint16_t>(attribute << 8 | static_cast<uint8_t>(*text++)));
 }
 
-void question(bool shown) {
+/* the rows a question is on. The game's own text there is kept, and gone while it is asked */
+uint32_t rowOf(uint32_t at) { return at < static_cast<uint32_t>(s_asks.count) ? kFirst + 2 * at : CONSOLE_PAUSE_MENU_ROW + 2 * (at - s_asks.count); }
+
+void clear(bool gone) {
     static uint16_t kept[kAsked + kItems][40];
-    uint32_t at = 0;
-    const auto each = [&](uint32_t row, const char *text, uint16_t attribute) {
+    for (uint32_t at = 0; at < s_asks.count + kItems; at++)
         for (uint32_t column = 0; column < 40; column++) {
-            if (shown) kept[at][column] = video_tile_memory_word(VIDEO_TEXT_FIRST_WORD + row * 64 + column);
-            else video_text_word(video_text_cell(column, row), kept[at][column]);
+            const uint32_t row = rowOf(at);
+            if (gone) kept[at][column] = video_tile_memory_word(VIDEO_TEXT_FIRST_WORD + row * 64 + column);
+            video_text_word(video_text_cell(column, row), gone ? ' ' : kept[at][column]);
         }
-        if (shown) write(row, text, attribute);
-        at++;
-    };
-    for (int line = 0; line < s_asks.count; line++) each(kFirst + 2 * line, s_asks.lines[line], 0x00);
-    for (uint32_t item = 0; item < kItems; item++)
-        each(CONSOLE_PAUSE_MENU_ROW + 2 * item, s_asks.answers[item], static_cast<int>(item) == s_asks.choice ? 0x0A : 0x00);    /* yellow, white: console.c's MENU_CHOSEN, MENU_TEXT */
+}
+
+void question(bool shown) {
+    for (uint32_t at = 0; at < s_asks.count + kItems; at++) {
+        const int item = static_cast<int>(at) - s_asks.count;
+        if (!shown) {
+            for (uint32_t column = 0; column < 40; column++) video_text_word(video_text_cell(column, rowOf(at)), ' ');
+        } else if (item < 0) {
+            write(rowOf(at), s_asks.lines[at], 0x00);
+        } else {
+            write(rowOf(at), s_asks.answers[item], item == s_asks.choice ? 0x0A : 0x00);    /* yellow, white: console.c's MENU_CHOSEN, MENU_TEXT */
+        }
+    }
 }
 
 void words(bool shown) { s_asks.lines ? question(shown) : console_pause_text(shown); }
@@ -130,6 +141,7 @@ bool ps1::pauseRun() {
     int choice = CONSOLE_PAUSE_CONTINUE, picked = -1;
 
     soundPause();
+    rumbleStop();
     console_pause_choice(choice);
     fiberYield();    /* (the frame's list goes, then it is shown) */
     fiberYield();
@@ -166,6 +178,9 @@ int ps1::pauseAsk(const char *const *lines, int count, const char *const answers
     fiberYield();
     fiberYield();
     gpuWait();
+    clear(true);
+    gpuDrawNow(gpuHidden());
+    gpuCopy(top(gpuHidden()), top(gpuHidden() ^ 1));
     first(gpuHidden());
     show();
     for (uint32_t held = accept; picked < 0 || (held & accept);) {
@@ -179,6 +194,7 @@ int ps1::pauseAsk(const char *const *lines, int count, const char *const answers
         }
         if (pressed & accept) picked = s_asks.choice;
     }
+    clear(false);
     s_asks.lines = nullptr;
     soundGoOn(false);
     return picked;

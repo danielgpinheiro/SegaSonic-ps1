@@ -4,7 +4,7 @@
 program: no picture of the game's).
 
 **Kept:** the game's 384 bytes as the cabinet's battery kept them (settings, bookkeeping, rankings: `game_saved_get`), TIME ATTACK's best
-times, CONTINUES, TRACKBALL, VOLUME, the title's song, and each player's buttons.
+times, CONTINUES, TRACKBALL, VIBRATION, VOLUME, the title's song, and each player's buttons.
 
 | Sectors of the block | What |
 |---|---|

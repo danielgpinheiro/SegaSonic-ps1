@@ -21,6 +21,7 @@ The game itself is the same: the logic is upstream's C, and its whole state is t
 | No MULTIPLAYER over a network, no VIDEO page, no EXIT | there is none of it on a PS1. Three players play on one console |
 | No WIDE picture | plan |
 | The settings are on a memory card, asked for first | |
+| OPTIONS > VIBRATION | a DualShock has motors; nothing of the game depends on them |
 | VOLUME over 5 is less loud than on a PC | 5 is near the chip's most; each voice is raised as far as it goes |
 
 ## With two or three players

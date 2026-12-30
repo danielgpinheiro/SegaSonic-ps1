@@ -107,7 +107,7 @@ def program(kind, ram=2):
     library = nugget()
     testing = kind.startswith("test")    # (test-NAME: one of its own, while another runs)
     define = ["-DPS1_TEST"] if testing else []
-    game = [path for path in build.GAME if path.name not in build.NOT_ON_PS1 and path not in NOT_ITS_SOUND] + [ROOT / "ports/ps1/game/no_test_mode.c", build.LIBC]
+    game = [path for path in build.GAME if path.name not in build.NOT_ON_PS1 and path not in NOT_ITS_SOUND] + [ROOT / "ports/ps1/game/no_test_mode.c", ROOT / "ports/ps1/game/vitality.c", build.LIBC]
     game += [path for path in build.RUNTIME if path.name not in ("tables.c", "game_data.c")] + (build.TESTS if testing else [])
     objects = build.compile_all(game, "game", ("-Os", "-DSEGASONIC_VIDEO_PACKED", *OWN_NAMES), out=OUT / kind)
     of_tables = next(path for path in objects if path.name == "src__table.c.o")
