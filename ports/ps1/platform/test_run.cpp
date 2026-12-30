@@ -66,6 +66,10 @@ void ps1::testFrame() {
         uint32_t parts[COMPACT_PARTS];
         ps1_test.hashes[frame / PS1_TEST_EVERY] = state_compact_hash(parts);
     }
+    if (static uint32_t late; late != render_counts.sprites_late) {
+        late = render_counts.sprites_late;
+        ps1_test.late_at = frame;
+    }
     ps1_test.frames = frame + 1;
 }
 

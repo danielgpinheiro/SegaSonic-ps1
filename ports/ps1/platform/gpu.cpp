@@ -36,7 +36,11 @@ bool s_loaded;               /* some set is */
 uint32_t s_picture;          /* the one the next list is for */
 bool s_pending;              /* a list is made and not sent */
 uint32_t s_sprites;          /* the file of the set's sprites */
-bool s_reading;              /* some of its blocks */
+enum class Reading : uint8_t { NOTHING, BLOCKS, INDEX, LOST };
+Reading s_reading;           /* some of its blocks, or a frame of the file with all of them, in two steps (store_lost) */
+alignas(4) uint8_t s_allHead[2048], s_allIndex[2048];
+uint32_t s_lostKey, s_lostPlace;
+uint8_t *s_lostSlot;
 
 bool busy() { return (DMA_CTRL[DMA_GPU].CHCR & 0x01000000u) || !(psyqo::Hardware::GPU::Ctrl & (1u << 26)); }
 
@@ -81,11 +85,45 @@ void blackPictures() {
 
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
 
+void lostStart(uint32_t key) {
+    s_lostKey = key;
+    ps1::cdStart(DISC_SPR_ALL, store_all_sector(s_allHead, key), 1, s_allIndex);
+    s_reading = Reading::INDEX;
+}
+
 void blocksFinish() {
-    if (!s_reading) return;
+    if (s_reading == Reading::NOTHING) return;
     ps1::cdFinish();
-    s_reading = false;
-    store_arrived();
+    const Reading done = s_reading;
+    s_reading = Reading::NOTHING;
+    if (done == Reading::BLOCKS) {
+        store_arrived();
+    } else if (done == Reading::INDEX) {
+        s_lostPlace = store_all_place(s_allIndex, s_lostKey);
+        if (s_lostPlace) return;
+        /* (a frame the same with its transparent pens and without is kept once) */
+        if (s_lostKey & 2) return lostStart(s_lostKey & ~2u);
+        store_lost_arrived(0, false);
+    } else {
+        const auto *const frame = reinterpret_cast<const struct store_frame *>(s_lostSlot + s_lostPlace % 2048);
+        const uint32_t bytes = s_lostPlace % 2048 + sizeof *frame + (frame->size & 0x7FFFu);
+        store_lost_arrived(s_lostPlace % 2048, bytes <= STORE_BLOCK);
+        s_lostPlace = 0;
+    }
+}
+
+/* the next step to a frame the set has not; false: there is none to do */
+bool lostNext() {
+    if (s_lostPlace) {
+        if (!(s_lostSlot = store_lost_slot())) return false;
+        const uint32_t from = s_lostPlace / 2048, left = sectors(ps1::cdFileSize(DISC_SPR_ALL)) - from;
+        ps1::cdStart(DISC_SPR_ALL, from, left < STORE_SECTORS ? left : STORE_SECTORS, s_lostSlot);
+        s_reading = Reading::LOST;
+        return true;
+    }
+    if (!store_lost_key()) return false;
+    lostStart(store_lost_key());
+    return true;
 }
 
 void setLoad() {
@@ -94,16 +132,17 @@ void setLoad() {
     s_loaded = true;
     s_pending = false;
     blocksFinish();
+    blocksFinish();    /* (the first may have started another) */
+    s_lostPlace = 0;
     blackPictures();
 
     const uint32_t tiles = sectors(ps1::cdFileSize(DISC_TILES(wanted)));
     ps1::cdRead(DISC_TILES(wanted), 0, tiles, __arena_start);
     render_tiles_set(__arena_start, __arena_start + tiles * 2048);
 
-    /* The lists, by what the scripts of the tests made and a quarter more; the sprites unpacked in a frame: the largest is 43,440
-       bytes, and the title brings several large ones at once; the packed sprites get the rest, whole or as blocks (store.h) */
-    const uint32_t words = wanted == 5 ? 16384 : wanted == RENDER_SCENES ? 10240 : wanted == 0x11 ? 8192 : 4096;
-    const uint32_t unpack = wanted == RENDER_SCENES ? 98304 : 45056;
+    /* the lists and the room to unpack in; the packed sprites get the rest, whole or as blocks (store.h) */
+    uint32_t words, unpack;
+    render_memory_needs(wanted, &words, &unpack);
     uint8_t *const end = __arena_end - kSoundBytes;
     uint8_t *const lists = end - words * 8;
     render_memory(reinterpret_cast<uint32_t *>(lists), words, lists - unpack, unpack);
@@ -116,7 +155,7 @@ void setLoad() {
     psyqo::Kernel::assert(index <= kIndexSectors * 2048, "the sprites' index");
     if (all * 2048 <= room) {
         if (all > first) ps1::cdRead(s_sprites, first, all - first, __arena_start + first * 2048);
-        store_open(__arena_start, __arena_start + index, store_blocks(__arena_start), true);
+        store_open(__arena_start, __arena_start + index, (room - index) / STORE_BLOCK, true);
     } else {
         store_open(__arena_start, __arena_start + index, (room - index) / STORE_BLOCK, false);
     }
@@ -125,13 +164,13 @@ void setLoad() {
 void blocksStart(const store_read &read) {
     const uint32_t left = sectors(ps1::cdFileSize(s_sprites)) - read.sector, count = read.blocks * STORE_SECTORS;
     ps1::cdStartParts(s_sprites, read.sector, count < left ? count : left, read.to, STORE_SECTORS);
-    s_reading = true;
+    s_reading = Reading::BLOCKS;
 }
 
 /* a frame's look at the disc: what was read is there, the next is asked for */
 void blocksFrame() {
     store_read read;
-    if (s_reading) {
+    if (s_reading != Reading::NOTHING) {
         psyqo::Kernel::Internal::pumpCallbacks();
         if (ps1::cdDone()) blocksFinish();
     }
@@ -143,7 +182,7 @@ void blocksFrame() {
             blocksStart(read);
             blocksFinish();
         }
-    } else if (!s_reading && store_next(&read, kReadBlocks, false)) {
+    } else if (s_reading == Reading::NOTHING && !lostNext() && store_next(&read, kReadBlocks, false)) {
         blocksStart(read);
     }
 }
@@ -174,6 +213,7 @@ void ps1::gpuWait() {
 void ps1::gpuStart() {
     if (!cdFileSize(DISC_SPR(RENDER_SCENES))) return;
     render_power_on();
+    cdRead(DISC_SPR_ALL, 0, 1, s_allHead);
     game_hooks.frame_shown = shown;
     game_hooks.sprites_due = render_sprites_due;
     /* 224 of the 240 lines psyqo shows: palettes lie under each picture */
@@ -185,7 +225,9 @@ void ps1::gpuWaitForSprites() {
     store_wait([] {
         store_read read;
         blocksFinish();
-        if (store_next(&read, 1, false)) {
+        if (s_reading != Reading::NOTHING || lostNext()) {
+            blocksFinish();
+        } else if (store_next(&read, 1, false)) {
             blocksStart(read);
             blocksFinish();
         }

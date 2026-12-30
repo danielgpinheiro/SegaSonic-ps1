@@ -55,6 +55,9 @@ extern struct render_counts render_counts;
 void render_power_on(void);
 /* memory for the packets, 'words' for each of the two pictures (3,400 are the most in play, 13,200 in a scene), and for the
    sprites unpacked in a frame (43,440 bytes for the largest). Not between render_picture and the sending of its list */
+/* what a set needs of them. The packets: what the tests' scripts made and a quarter more. The sprites unpacked in a frame: the largest
+   is 43,440 bytes; a scene, and stage 06, bring several large ones at once */
+void render_memory_needs(uint32_t set, uint32_t *words, uint32_t *unpack);
 void render_memory(uint32_t *packets, uint32_t words, uint8_t *unpack, uint32_t bytes);
 /* the tiles of a stage or of the scenes (tools/ps1/pack: tiles_NN.bin). They go to VRAM at once and the file is not needed after
    it; 'work' is 8 KB for it. (The sprites are store.h's) */

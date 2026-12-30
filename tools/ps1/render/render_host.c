@@ -162,7 +162,9 @@ static void stream_frame(void)
 
 static void set_load(void)
 {
-	static uint8_t work[8192];
+	static uint8_t work[8192], unpack_room[98304];
+	static uint32_t packets[2u * WORDS];
+	uint32_t words, unpack;
 
 	if (!render_set_changes(set == ~0u))
 		return;
@@ -175,6 +177,9 @@ static void set_load(void)
 	{
 		sprites[set] = load("%s/disc/SPR_%02X.BIN", set, &sprite_bytes[set]);
 	}
+	/* (as the console has it: ports/ps1/platform/gpu.cpp) */
+	render_memory_needs(render_set(), &words, &unpack);
+	render_memory(packets, words, unpack_room, unpack);
 	render_tiles_set(tiles[render_set()], work);
 	set_open();
 }
@@ -342,7 +347,6 @@ void render_host_start(void)
 	game_hooks.frame_shown = on_shown;
 	game_hooks.sprites_due = on_sprites_due;
 	render_power_on();
-	render_memory(malloc(2u * WORDS * 4u), WORDS, malloc(98304u), 98304u);
 }
 
 void render_host_end(void)

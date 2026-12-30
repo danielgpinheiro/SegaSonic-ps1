@@ -20,6 +20,7 @@ extern "C" struct ps1_test_run {
     uint32_t cd_lines, cd_sectors, cd_skipped, cd_retried;
     uint32_t most, over;                           /* lines of the longest frame; frames over a field */
     uint32_t draw_most, late, missing, full;       /* lines of the longest list; of render_counts */
+    uint32_t late_at, unused;                      /* the frame the last late one was in */
     uint32_t hashes[1024];                         /* after frames 0, 32, 64... */
     uint32_t pictures[1024];                       /* the pictures of frames 0, 32, 64..., 0: none */
     uint8_t lines[16384];                          /* each frame's horizontal blanks, the disc's apart, 255 at most */

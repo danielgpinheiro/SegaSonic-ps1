@@ -230,7 +230,7 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	{
 		render_counts.sprites_missing++;
 		render_missing(true, address | flags << 24);
-		if (!file_all || !(from = store_find_in(file_all, address, flags)))
+		if (!(from = file_all ? store_all_find(file_all, address, flags) : store_lost(address, flags)))
 			return NULL;
 	}
 	w = from->half_width * 2u;

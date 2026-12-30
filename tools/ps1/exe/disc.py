@@ -113,5 +113,5 @@ def whole(folder):
 
 def test(folder, script, pictures=False):
     # (a folder of their own: macOS takes stage_09.bin for STAGE_09.BIN)
-    shown = {path.name: path for kind in ("TILES", "SPR") for path in PACKED.glob(f"{kind}_??.BIN")} if pictures else {}
+    shown = {path.name: path for kind in ("TILES", "SPR") for path in (*PACKED.glob(f"{kind}_??.BIN"), *PACKED.glob(f"{kind}_ALL.BIN"))} if pictures else {}
     return master(folder, folder / "discs" / f"{script}.bin", {**stages(folder), **shown, "TEST.SSI": SCRIPTS / f"{script}.ssi"})

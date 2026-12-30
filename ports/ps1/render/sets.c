@@ -44,3 +44,9 @@ uint32_t render_route(void)
 {
 	return game->scroll_position >> 11;
 }
+
+void render_memory_needs(uint32_t which, uint32_t *words, uint32_t *unpack)
+{
+	*words = which == 5u ? 16384u : which == RENDER_SCENES ? 10240u : which == 17u ? 8192u : 4096u;
+	*unpack = which == RENDER_SCENES ? 98304u : which == 6u ? 65536u : 45056u;
+}

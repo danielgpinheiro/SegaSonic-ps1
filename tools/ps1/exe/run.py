@@ -26,7 +26,7 @@ REDUX = Path("/Applications/PCSX-Redux.app/Contents/MacOS/PCSX-Redux")
 DUCK = EMU / "duckstation-gh3-headless/duckstation-regtest"
 # two or three play in these: more animations than there is room for, some come late (docs/ps1/STREAMING.md)
 SEVERAL = ("_2p", "_3p", "death")
-HEAD, EVERY = 17, 32    # struct ps1_test_run (test_run.hh)
+HEAD, EVERY = 19, 32    # struct ps1_test_run (test_run.hh)
 
 LUA = """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
@@ -52,13 +52,25 @@ end)
 """
 
 
+def watched(command, **given):
+    """runs it; ends it when it stands still: a program that stops leaves the emulator waiting, its messages not written yet"""
+    run, before, idle = subprocess.Popen(command, **given), None, 0
+    while run.poll() is None and idle < 10:
+        time.sleep(1)
+        spent = subprocess.run(["ps", "-o", "time=", "-p", str(run.pid)], capture_output=True, text=True).stdout.strip().split(".")[0]
+        idle = idle + 1 if spent == before else 0
+        before = spent
+    run.terminate()
+    return run.wait()
+
+
 def redux(name, image, at, folder, limit, ram):
     (folder / "pcsx.json").write_text('{"SPU": {"Mute": true}, "emulator": {"Mcd1Inserted": false, "Mcd2Inserted": false}}')
     (folder / "run.lua").write_text(LUA % (at & 0x1FFFFFFF, limit, folder / "ram.bin", ram << 20))
     with open(folder / "log.txt", "w") as log:
-        return subprocess.run([REDUX, "-cli", "-testmode", "-interpreter", "-portable", folder, "-bios", EMU / "pcsx-redux-16mb/openbios.bin", f"-{ram}mb",
+        return watched([REDUX, "-cli", "-testmode", "-interpreter", "-portable", folder, "-bios", EMU / "pcsx-redux-16mb/openbios.bin", f"-{ram}mb",
                                "-no-webserver", "-iso", image.with_suffix(".cue"), "-run", "-stdout", "-dofile", folder / "run.lua"],
-                              cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=500).returncode
+                              cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
 
 def duckstation(name, image, at, folder, limit, ram):
@@ -79,7 +91,7 @@ def duckstation(name, image, at, folder, limit, ram):
 
 
 def said(folder):
-    lines = [line for line in (folder / "log.txt").read_text(errors="replace").splitlines() if "SEGA" in line or "BLANKS" in line or "psyqo" in line.lower()]
+    lines = [line for line in (folder / "log.txt").read_text(errors="replace").splitlines() if "SEGA" in line or "BLANKS" in line or "psyqo" in line.lower() or "Abort" in line]
     return " | ".join(lines[-4:])[-600:]
 
 
@@ -118,7 +130,7 @@ def check(name, folder, at, expected=None):
     lines, draw = (struct.unpack_from(f"<{max(frames, 1)}B", ram, at + 4 * HEAD + 8192 + 16384 * of) for of in (0, 1))
     slow = runs([frame for frame, value in enumerate(lines) if value == 255])
     lines, draw = sorted(lines), sorted(draw)
-    most, over, draw_most, late, missing, full = counts
+    most, over, draw_most, late, missing, full, late_at, _ = counts
     reference = (ROOT / "build/ps1test/reference" / f"{name}.compact").read_text().splitlines()
     apart = next((frame for frame in range(0, frames, EVERY) if hashes[frame // EVERY] != int(reference[frame].split()[0], 16)), None)
     good = done == 1 and apart is None and frames == wanted and frames > 0
@@ -131,7 +143,7 @@ def check(name, folder, at, expected=None):
         other = [frame for frame, value in there if pictures[frame // EVERY] != value]
         good = good and not other and (len(there) > 0 or not expected)
         seen = (f"; {len(there) - len(other)} of {len(there)} pictures the same{f' (not {other[:8]})' if other else ''}; a list: median {draw[of // 2]}, 95 % {draw[of * 95 // 100]}, "
-                f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}, missing {missing}, full {full}")
+                f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}{f' (the last in frame {late_at})' if late else ''}, missing {missing}, full {full}")
     return good, (f"{frames} of {wanted} frames, {'the same' if apart is None else f'apart at frame {apart}'}; lines a frame: median {lines[of // 2]}, 95 % "
                   f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {most}, over a field {over}{f' ({slow})' if slow else ''}{seen}; disc {sectors} sectors in "
                   f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}; free of the stacks {stack} and {fiber}, heap {heap}"

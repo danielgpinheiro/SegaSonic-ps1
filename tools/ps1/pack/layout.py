@@ -5,13 +5,15 @@ ends with an error when one is over.
 build/ps1pack/disc/: a stage's files one after another, as they are read when it starts, then its sprites:
   STAGE_NN.BIN  the stage's code and block (made by the link: ports/ps1)
   TILES_NN.BIN, SOUND_NN.BIN    as tiles.py and sounds.py made them
-  SPR_NN.BIN    the sprites in blocks of BLOCK bytes (ports/ps1/render/store.c). "SSP2"; the frames, the blocks (2 bytes each); where
+  SPR_NN.BIN    the sprites in blocks of BLOCK bytes (ports/ps1/render/store.c). "SSP3"; the frames, the blocks (2 bytes each); where
                 the first block is in the file; 0. Then 8 bytes a block: where on the route it is wanted (a bit for each 2,048
-                steps), whose it is (0 Sonic, 1 Ray, 2 Mighty, 3 anybody's), 1 when no test met its frames, 2 spare. Then 8
-                bytes a frame, in the order of their addresses: address | flags << 24, block << 16 | place in it / 4. A frame:
-                packed bytes | 0x8000 raw, x, y, width / 2, height, 2 spare, its pixels
+                steps), whose it is (0 Sonic, 1 Ray, 2 Mighty, 3 anybody's), 1 when no test met its frames, 2 spare. Then the
+                frames in the order of their addresses, 4 bytes each: address << 10 | flags << 8 | block, then 2 bytes each: the
+                place in the block / 4. A frame: packed bytes | 0x8000 raw, x, y, width / 2, height, 2 spare, its pixels
   SPR_13, SPR_14.BIN    the same for the demos in stages 08 and 09: a demo is always the same play, so exactly its frames
-  SPR_ALL.BIN   the same with every frame of the game: the way out for one no test met in that stage
+  SPR_ALL.BIN   every frame of the game, the way out for one a set has not: a sector with "SSPA", the frames, the sectors of the
+                index, where the first frame is, and address << 8 | flags of each index sector's first; the index, 256 frames a
+                sector: address | flags << 24, where it is in the file. No frame of a block's size or less crosses 5 sectors' bounds
 12 is the scenes outside a stage. disc.txt: the files in the disc's order. sizes.txt: the table."""
 import json
 import struct
@@ -117,6 +119,27 @@ def animations():
 
 OWNERS = {"sonic": 0, "ray": 1, "mighty": 2}
 ANYBODY = 3
+ALONE = (1, 2, 0x11, 0x12)     # no stage with characters to choose: the bonus, the ending, the scenes
+
+
+def spares(met_here, of, all_of, number):
+    """[the animations no test met in this stage but a player may]: what the two other characters do where one was seen to do it,
+    and all of the stage's own sheets. (What is in no set at all comes from SPR_ALL)"""
+    folder = lambda row: row[0].partition("/")[0]    # noqa: E731
+    if number in ALONE:
+        return set()
+    by_sheet = defaultdict(dict)
+    for (sheet, first), addresses in all_of.items():
+        by_sheet[sheet][first] = len(addresses)
+    found = {row for row in all_of if folder(row) in (f"stage_{number:02x}", "stages_0b_0f" if 0x0B <= number <= 0x0F else "")}
+    for row in {of[address] for address, _ in met_here if address in of}:
+        if folder(row) not in OWNERS:
+            continue
+        for who in OWNERS:
+            twin = f"{who}/{row[0].partition('/')[2]}"
+            # (a sheet that is not cut alike in the three: all of it)
+            found |= {(twin, row[1])} if by_sheet[twin] == by_sheet[row[0]] else {(twin, first) for first in by_sheet[twin]}
+    return found
 
 
 def commonness(paths, of):
@@ -129,7 +152,7 @@ def commonness(paths, of):
     return {row: len(scripts) for row, scripts in seen.items()}
 
 
-def blocks_of(met_here, frames, of, all_of, common):
+def blocks_of(met_here, frames, of, all_of, common, spare=()):
     """[(where on the route, whose, 1: no test met them, [keys])]: what is wanted together, together. A character's: the animations
     shown in the most scripts first (in this set, then in all), the order the console reads them in"""
     route = 0
@@ -152,13 +175,15 @@ def blocks_of(met_here, frames, of, all_of, common):
     for key, (bins, always) in met_here.items():
         owner = OWNERS.get(str(of.get(key[0], ("",))[0]).split("/")[0], ANYBODY)
         add(key, by_row[of.get(key[0], key[0])], owner if owner != ANYBODY and always >> owner & 1 else ANYBODY, 0)
+    for row in spare:
+        by_row[row] |= 0
     for row, bins in by_row.items():
         for address in dict.fromkeys(all_of.get(row, ())):
             if (address, False) in met_here or (address, True) in met_here:
                 continue
             for key in ((address, False), (address, True)):
                 if key in frames:
-                    add(key, bins, OWNERS.get(row[0].split("/")[0], ANYBODY), 1)
+                    add(key, bins or 0xFFFFFFFF, OWNERS.get(row[0].split("/")[0], ANYBODY), 1)
     made, now, room = [], None, 0
     for (cold, owner, *_, key), bins, size in sorted(rows, key=lambda row: row[0]):
         if now != (cold, owner) or size > room:
@@ -185,13 +210,34 @@ def sprite_file(frames, made, data):
             body += bytes(-len(body) % 4)
     count = -(-len(body) // BLOCK)
     table = made if not whole else [(0xFFFFFFFF, ANYBODY, 0, None)] * count
-    start = -(-(16 + 8 * count + 8 * len(places)) // SECTOR) * SECTOR
-    head = bytearray(b"SSP2" + struct.pack("<2H2I", len(places), count, start, 0))
+    assert count <= 240 and max(key[0] for key in places) < 1 << 22
+    start = -(-(16 + 8 * count + 6 * len(places)) // SECTOR) * SECTOR
+    head = bytearray(b"SSP3" + struct.pack("<2H2I", len(places), count, start, 0))
     for bins, owner, cold, _ in table:
         head += struct.pack("<I2B2x", bins, owner, cold)
-    for key in sorted(places):
-        head += struct.pack("<2I", key[0] | frames[key][3] << 24, places[key] // BLOCK << 16 | places[key] % BLOCK // 4)
+    keys = sorted(places, key=lambda key: (key[0], frames[key][3]))
+    head += b"".join(struct.pack("<I", key[0] << 10 | frames[key][3] << 8 | places[key] // BLOCK) for key in keys)
+    head += b"".join(struct.pack("<H", places[key] % BLOCK // 4) for key in keys)
     return bytes(head).ljust(start, b"\0") + body + bytes(-len(body) % SECTOR)
+
+
+def all_file(frames, data):
+    """SPR_ALL.BIN"""
+    keys = sorted(frames, key=lambda key: (key[0], frames[key][3]))
+    index = -(-len(keys) // 256)
+    start = (1 + index) * SECTOR
+    body, table = bytearray(), bytearray()
+    for key in keys:
+        _, _, _, flags, place, size, x, y, width, height = frames[key]
+        bytes_ = 8 + (size & 0x7FFF)
+        if len(body) % SECTOR + bytes_ > BLOCK:
+            body += bytes(-len(body) % SECTOR)
+        table += struct.pack("<2I", key[0] | flags << 24, start + len(body))
+        body += struct.pack("<H4B2x", size, x, y, width // 2, height) + data[place:place + (size & 0x7FFF)]
+        body += bytes(-len(body) % 4)
+    head = b"SSPA" + struct.pack("<3I", len(keys), index, start) + b"".join(struct.pack("<I", frames[key][3] | key[0] << 8) for key in keys[::256])
+    assert len(head) <= SECTOR and len(table) <= index * SECTOR
+    return head.ljust(SECTOR, b"\0") + bytes(table).ljust(index * SECTOR, b"\xff") + body + bytes(-len(body) % SECTOR)
 
 
 def most_wanted(made, characters):
@@ -245,7 +291,7 @@ def main():
         put(f"SOUND_{name}.BIN", sound)
         if number == SETS - 1:    # (the scenes have no route)
             met_here = {key: (0xFFFFFFFF, always) for key, (_, always) in met_here.items()}
-        made = blocks_of(met_here, frames, of, all_of, {row: (shown[number].get(row, 0), count) for row, count in common.items()})
+        made = blocks_of(met_here, frames, of, all_of, {row: (shown[number].get(row, 0), count) for row, count in common.items()}, spares(met_here, of, all_of, number))
         if any((frames[key][5] & 0x7FFF) + 8 > BLOCK for _, _, _, keys in made for key in keys):    # (all of it in memory: only what is met)
             made = [block for block in made if not block[2]]
         file = sprite_file(frames, made, data)
@@ -263,7 +309,7 @@ def main():
         lines.append(f"demo {stage:02X}: {len(sets[number])} sprites, {size:.0f} KB")
         if size > SPRITE_ROOM:
             over.append(f"the demo in stage {stage:02X}: {size:.0f} KB of sprites")
-    put("SPR_ALL.BIN", sprite_file(frames, [(0xFFFFFFFF, ANYBODY, 0, sorted(frames))], data))
+    put("SPR_ALL.BIN", all_file(frames, data))
     total = sum(-(-size // SECTOR) * SECTOR for _, size in disc) / 1024
     if total > DISC_ROOM:
         over.append(f"the disc: {total:.0f} KB")

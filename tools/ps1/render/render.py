@@ -130,7 +130,7 @@ def also(names):
 
 # never: a sprite or a tile the set lacks, a full table, a command the GPU would take wrong. In % of the screen: what is far apart
 # (docs/ps1/RENDER_DIFFS.md), over the frames of a script; of a field: the GPU's time
-NEVER = "missing tiles_missing full cache_full wrong wide unknown plane_flipped shifted_8bpp clash".split()
+NEVER = "late missing tiles_missing full cache_full wrong wide unknown plane_flipped shifted_8bpp clash".split()
 FAR_MEDIAN, FAR_MOST_95, GPU_MOST = 0.5, 3.0, 80.0
 
 

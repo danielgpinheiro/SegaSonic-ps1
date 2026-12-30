@@ -9,7 +9,9 @@
 
 #include <string.h>
 
-#define BLOCKS   256u     /* the most a file has: 1.2 MB is 125 */
+#define BLOCKS   256u
+#define LOST     240u     /* as many as a file has at most; from here on: frames of the file with all of them, one in a slot */
+#define LOSTS    8u
 #define NOWHERE  0xFFu
 #define ANYBODY  STORE_CHARACTERS
 #define ASKED    90u      /* frames a block nobody asks for again is still read for */
@@ -20,14 +22,14 @@
 
 struct head { uint32_t magic; uint16_t frames, blocks; uint32_t start, unused; };
 struct block { uint32_t bins; uint8_t owner, cold, unused[2]; };
-struct place { uint32_t key; uint16_t at, block; };
 
 static struct
 {
 	const struct block *block;
-	const struct place *place;
+	const uint32_t *key;            /* address << 10 | flags << 8 | block */
+	const uint16_t *at;             /* in the block, / 4 */
 	uint8_t *slots;
-	uint32_t blocks, frames, slot_count, start;
+	uint32_t blocks, frames, slot_first, slot_count, start;    /* (the slots before slot_first keep what they have) */
 	uint32_t now, route;
 	uint8_t characters, owner;
 	void (*wait)(void);
@@ -39,6 +41,10 @@ static struct
 	uint8_t holds[SLOTS];           /* a slot's block, NOWHERE none */
 	uint32_t used[SLOTS];           /* the frame it was last asked for in */
 	uint8_t coming[STORE_READ], coming_count;
+	uint32_t lost_key[LOSTS], lost_wanted, lost_at;    /* address << 8 | flags */
+	uint32_t lost_none, lost_since;                    /* one that was not to be had, and when */
+	uint16_t lost_place[LOSTS];
+	uint8_t lost_slot;
 } store;
 
 /* How much a block is wanted, the least first. OWN: a character's who plays; below the stage's own, so that with three of them, more
@@ -75,6 +81,7 @@ static void want_all(void)
 {
 	for (uint32_t i = 0; i < store.blocks; i++)
 		store.want[i] = want_of(&store.block[i]);
+	memset(store.want + LOST, WANT_OWN, LOSTS);
 	store.idle = false;
 }
 
@@ -83,17 +90,18 @@ void store_open(const uint8_t *index, uint8_t *slots, uint32_t count, bool there
 	const struct head *const head = (const struct head *)index;
 
 	store.block = (const struct block *)(head + 1);
-	store.place = (const struct place *)(store.block + head->blocks);
-	store.blocks = head->blocks < BLOCKS ? head->blocks : BLOCKS - 1u;
+	store.key = (const uint32_t *)(store.block + head->blocks);
+	store.at = (const uint16_t *)(store.key + head->frames);
+	store.blocks = head->blocks < LOST ? head->blocks : LOST;
 	store.frames = head->frames;
 	store.start = head->start / 2048u;
 	store.slots = slots;
-	store.slot_count = count < store.blocks ? count : store.blocks;
-	if (store.slot_count > SLOTS && !there)
-		store.slot_count = SLOTS;
+	store.slot_count = count < SLOTS ? count : SLOTS;
+	store.slot_first = there ? store.blocks : 0;
 	for (uint32_t i = 0, turns[4] = { 0 }; i < store.blocks; i++)
 		store.turn[i] = store.block[i].owner >= ANYBODY ? 0 : (uint8_t)++turns[store.block[i].owner];
 	store.coming_count = 0;
+	store.lost_wanted = store.lost_none = 0;
 	store.open = true;
 	memset(store.slot_of, NOWHERE, sizeof store.slot_of);
 	memset(store.holds, NOWHERE, sizeof store.holds);
@@ -116,70 +124,55 @@ void store_frame(uint32_t now, uint32_t route, uint8_t characters)
 	want_all();
 }
 
-/* (by address, then flags) */
-static const struct place *place_find(const struct place *list, uint32_t end, uint32_t key)
+/* its number in the lists, or as many as there are */
+static uint32_t place_find(uint32_t key)
 {
-	uint32_t first = 0;
+	uint32_t first = 0, end = store.frames;
 
 	while (first < end)
 	{
-		const uint32_t middle = (first + end) / 2u, at = list[middle].key;
+		const uint32_t middle = (first + end) / 2u, at = store.key[middle] >> 8;
 
 		if (at == key)
-			return &list[middle];
-		if ((at << 8 | at >> 24) < (key << 8 | key >> 24))
+			return middle;
+		if (at < key)
 			first = middle + 1u;
 		else
 			end = middle;
 	}
-	return NULL;
-}
-
-static const struct place *place_of(const struct place *list, uint32_t count, uint32_t address, uint32_t flags)
-{
-	const struct place *found = place_find(list, count, address | flags << 24);
-
-	if (!found && (flags & SPRITE_OPAQUE))
-		found = place_find(list, count, address | (flags & ~SPRITE_OPAQUE) << 24);
-	return found;
-}
-
-const struct store_frame *store_find_in(const uint8_t *file, uint32_t address, uint32_t flags)
-{
-	const struct head *const head = (const struct head *)file;
-	const struct place *const found = place_of((const struct place *)(file + sizeof *head + head->blocks * sizeof(struct block)), head->frames, address, flags);
-
-	return found ? (const struct store_frame *)(file + head->start + found->block * STORE_BLOCK + found->at * 4u) : NULL;
+	return store.frames;
 }
 
 int store_find(uint32_t address, uint32_t flags, const struct store_frame **frame)
 {
-	const struct place *place;
-	uint32_t slot;
+	uint32_t place, block, slot;
 
 	store.owner = ANYBODY;
 	if (!store.open)
 		return STORE_NOT;
-	place = place_of(store.place, store.frames, address, flags);
-	if (!place)
+	place = place_find(address << 2 | flags);
+	if (place == store.frames && (flags & SPRITE_OPAQUE))
+		place = place_find(address << 2 | (flags & ~SPRITE_OPAQUE));
+	if (place == store.frames)
 		return STORE_NOT;
-	store.owner = store.block[place->block].owner;
-	slot = store.slot_of[place->block];
+	block = store.key[place] & 0xFFu;
+	store.owner = store.block[block].owner;
+	slot = store.slot_of[block];
 	if (slot == NOWHERE)
 	{
-		store.asked[place->block] = store.now;
+		store.asked[block] = store.now;
 		store.idle = false;
 		for (uint32_t tries = 0; store.wait && slot == NOWHERE && tries < 2u * STORE_READ; tries++)
 		{
 			store.wait();
-			slot = store.slot_of[place->block];
+			slot = store.slot_of[block];
 		}
 		if (slot == NOWHERE)
 			return STORE_COMES;
 	}
 	if (slot < SLOTS)
 		store.used[slot] = store.now;
-	*frame = (const struct store_frame *)(store.slots + slot * STORE_BLOCK + place->at * 4u);
+	*frame = (const struct store_frame *)(store.slots + slot * STORE_BLOCK + store.at[place] * 4u);
 	return STORE_HERE;
 }
 
@@ -208,7 +201,7 @@ static uint32_t slot_take(uint32_t coming, bool is_asked)
 	uint32_t best = NOWHERE, least = 0;
 
 	slot_later = false;
-	for (uint32_t i = 0; i < store.slot_count; i++)
+	for (uint32_t i = store.slot_first; i < store.slot_count; i++)
 	{
 		const uint32_t block = store.holds[i];
 		uint32_t worth;
@@ -234,6 +227,114 @@ static uint32_t slot_take(uint32_t coming, bool is_asked)
 		}
 	}
 	return best;
+}
+
+const struct store_frame *store_lost(uint32_t address, uint32_t flags)
+{
+	const uint32_t key = address << 8 | flags;
+
+	if (!store.open)
+		return NULL;
+	for (uint32_t tries = 0;; tries++)
+	{
+		for (uint32_t i = 0; i < LOSTS; i++)
+			if (store.lost_key[i] == key && store.slot_of[LOST + i] != NOWHERE)
+			{
+				store.used[store.slot_of[LOST + i]] = store.now;
+				return (const struct store_frame *)(store.slots + store.slot_of[LOST + i] * STORE_BLOCK + store.lost_place[i] * 4u);
+			}
+		if (key == store.lost_none && store.now - store.lost_since < ASKED)
+			return NULL;
+		if (!store.lost_wanted)
+			store.lost_wanted = key;
+		if (!store.wait || tries == 4u)
+			return NULL;
+		store.wait();
+	}
+}
+
+uint32_t store_lost_key(void)
+{
+	return store.open ? store.lost_wanted : 0;
+}
+
+uint8_t *store_lost_slot(void)
+{
+	uint32_t slot, at = 0;
+
+	/* (the number of one whose slot is another's again, or else the one drawn the longest ago) */
+	for (uint32_t i = 0; i < LOSTS; i++)
+	{
+		if (store.slot_of[LOST + i] == NOWHERE)
+		{
+			at = i;
+			break;
+		}
+		if (store.used[store.slot_of[LOST + i]] < store.used[store.slot_of[LOST + at]])
+			at = i;
+	}
+	slot = store.slot_of[LOST + at];
+	if (slot == NOWHERE)
+		slot = slot_take(LOST + at, true);
+	else if (store.now - store.used[slot] <= HOLD)
+		slot = NOWHERE;
+	if (slot == NOWHERE)
+		return NULL;
+	if (store.holds[slot] != NOWHERE)
+		store.slot_of[store.holds[slot]] = NOWHERE;
+	store.holds[slot] = (uint8_t)(LOST + at);
+	store.used[slot] = store.now;
+	store.lost_at = at;
+	store.lost_slot = (uint8_t)slot;
+	return store.slots + slot * STORE_BLOCK;
+}
+
+void store_lost_arrived(uint32_t at, bool found)
+{
+	if (found)
+	{
+		store.lost_key[store.lost_at] = store.lost_wanted;
+		store.lost_place[store.lost_at] = (uint16_t)(at / 4u);
+		store.slot_of[LOST + store.lost_at] = store.lost_slot;
+	}
+	else
+	{
+		store.lost_none = store.lost_wanted;
+		store.lost_since = store.now;
+	}
+	store.lost_wanted = 0;
+}
+
+struct all_head { uint32_t magic, frames, sectors, start, first[]; };
+
+uint32_t store_all_sector(const uint8_t *first_sector, uint32_t key)
+{
+	const struct all_head *const head = (const struct all_head *)first_sector;
+	uint32_t at = 0;
+
+	while (at + 1u < head->sectors && head->first[at + 1u] <= key)
+		at++;
+	return 1u + at;
+}
+
+uint32_t store_all_place(const uint8_t *index_sector, uint32_t key)
+{
+	const uint32_t *const entry = (const uint32_t *)index_sector;
+
+	for (uint32_t i = 0; i < 256u; i++)
+		if ((entry[i * 2u] << 8 | entry[i * 2u] >> 24) == key)
+			return entry[i * 2u + 1u];
+	return 0;
+}
+
+const struct store_frame *store_all_find(const uint8_t *file, uint32_t address, uint32_t flags)
+{
+	const uint32_t key = address << 8 | flags;
+	uint32_t place = store_all_place(file + store_all_sector(file, key) * 2048u, key);
+
+	if (!place && (flags & SPRITE_OPAQUE))
+		place = store_all_place(file + store_all_sector(file, key & ~SPRITE_OPAQUE) * 2048u, key & ~SPRITE_OPAQUE);
+	return place ? (const struct store_frame *)(file + place) : NULL;
 }
 
 bool store_next(struct store_read *read, uint32_t most, bool needed)

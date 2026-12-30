@@ -32,7 +32,7 @@ struct store_frame
 };
 
 /* 'index': the file up to its first block. 'slots' has room for 'count' blocks; with room for all of them they lie one after another
-   and 'there' says they are read already. The memory stays the caller's */
+   and 'there' says they are read already (what 'count' is above them is for store_lost). The memory stays the caller's */
 void store_open(const uint8_t *index, uint8_t *slots, uint32_t count, bool there);
 uint32_t store_index_bytes(const uint8_t *first_sector);
 uint32_t store_blocks(const uint8_t *first_sector);
@@ -46,8 +46,18 @@ enum { STORE_HERE, STORE_COMES, STORE_NOT };    /* not in the file */
 uint32_t store_owner(void);
 int store_find(uint32_t address, uint32_t flags, const struct store_frame **frame);
 
-/* the same in a file that is all in memory, or NULL */
-const struct store_frame *store_find_in(const uint8_t *file, uint32_t address, uint32_t flags);
+/* A frame the set has not is in the file with all of them (SPR_ALL.BIN), whose index stays on the disc. Whoever reads does so in two
+   steps: store_lost_key says which one is wanted (address << 8 | flags, 0: none), then its sectors go to store_lost_slot, and
+   store_lost_arrived says where in them it is; or that it is not to be had, and it is not asked for again soon */
+const struct store_frame *store_lost(uint32_t address, uint32_t flags);
+uint32_t store_lost_key(void);
+uint8_t *store_lost_slot(void);
+void store_lost_arrived(uint32_t at, bool found);
+/* that file: which sector of the index has the key, given the file's first sector; the frame's place in the file, given that one */
+uint32_t store_all_sector(const uint8_t *first_sector, uint32_t key);
+uint32_t store_all_place(const uint8_t *index_sector, uint32_t key);
+/* the same in a copy that is all in memory, or NULL */
+const struct store_frame *store_all_find(const uint8_t *file, uint32_t address, uint32_t flags);
 
 /* The next blocks to read (at most 'most'), or false. They are not there before store_arrived. 'needed': only those play cannot go
    on without: asked for, or wanted here */
