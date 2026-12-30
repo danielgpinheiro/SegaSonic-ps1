@@ -5,6 +5,7 @@
 The SDK (psyqo, in nugget) is a checkout of our own in build/nugget at the commit below."""
 import argparse
 import hashlib
+import re
 import struct
 import subprocess
 import sys
@@ -25,7 +26,7 @@ NUGGET_AT = "def3aedeaecc12dd9f879d718c5a564842907a6e"
 NUGGET_FROM = (ROOT.parent.parent / "third_party/nugget-sonicrush", "https://github.com/pcsx-redux/nugget.git")
 PREFIX = build.PREFIX
 # as nugget's common.mk; C++ of the platform, and the game's C as in the simulator (build.FLAGS)
-CPP = ["-std=c++20", "-march=mips1", "-mabi=32", "-EL", "-fno-pic", "-mno-shared", "-mno-abicalls", "-mfp32", "-mno-llsc", "-fno-stack-protector",
+CPP = ["-std=c++20", "-march=mips1", "-mabi=32", "-EL", "-fno-pic", "-mno-shared", "-mno-abicalls", "-msoft-float", "-mno-llsc", "-fno-stack-protector",
        "-ffreestanding", "-ffunction-sections", "-fdata-sections", "-mno-gpopt", "-G0", "-fomit-frame-pointer", "-fno-builtin", "-fno-strict-aliasing",
        "-Wno-attributes", "-Wall", "-fno-exceptions", "-fno-rtti", "-DSEGASONIC_CONSOLE", "-DSEGASONIC_PS1", "-DSEGASONIC_VIDEO_PACKED"]
 CPP_INCLUDES = ["build/ps1", "build/ps1pack", "ports/ps1/platform", "ports/ps1/test", "runtime/include", "runtime/src", "src", "console", "build/nugget", "build/nugget/third_party/EASTL/include",
@@ -33,6 +34,7 @@ CPP_INCLUDES = ["build/ps1", "build/ps1pack", "ports/ps1/platform", "ports/ps1/t
 OWN_NAMES = ("-Dsnprintf=game_snprintf", "-Dvsnprintf=game_vsnprintf")    # (the SDK has its own)
 NOT_ITS_SOUND = (ROOT / "console/jingle.c", ROOT / "src/sound/tables.c")    # (ports/ps1/sound/jingle.c, build/ps1pack/sound_ps1.c)
 HEAP_LEAST = 16 * 1024
+FPU = re.compile(r"^[0-9a-f]+:\t([a-z.0-9]+)[^\n]*\$f[0-9]", re.M)
 
 
 def nugget():
@@ -130,6 +132,9 @@ def program(kind, ram=2):
     known = (".header", ".text", ".rodata", ".data", ".bss", ".scratchpad", ".stage_", ".code_", ".debug_")
     if strange := [name for name in sizes if not name.startswith(known)]:
         sys.exit(f"sections link.ld does not place: {' '.join(strange)}")
+    # (the CPU has no FPU: such an instruction stops the program where it is met, a mouse in the port once)
+    if floats := FPU.findall(build.run([PREFIX + "objdump", "-d", "--no-show-raw-insn", elf]).stdout):
+        sys.exit(f"{len(floats)} instructions of an FPU: {', '.join(sorted(set(floats))[:8])}")
     build.run([PREFIX + "objcopy", "-O", "binary", "-j", ".header", "-j", ".text", "-j", ".rodata", "-j", ".data", elf, folder / "segasonic.exe"])
     code_of = {stage: number for number, stages in enumerate(overlays.FILES.values()) for stage in stages}
     for stages in [*blocks.BLOCKS, *((scene,) for scene in blocks.SCENES)]:
