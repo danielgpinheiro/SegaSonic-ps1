@@ -38,11 +38,13 @@ test-render: host
 	$(PYTHON) tools/ps1/render/render.py --check
 	$(PYTHON) tools/ps1/render/uninitialised.py
 
-# the cross's ramp, the stick and the mouse's ball
+# the cross's ramp, the stick, the mouse's ball; the buttons CONTROLS gives
 test-pads:
 	@mkdir -p build
 	cc -std=c11 -Wall -Wextra -O1 -fsanitize=undefined -fno-sanitize-recover ports/ps1/test/ball_test.c ports/ps1/platform/ball.c -o build/ball_test
 	build/ball_test
+	cc -std=c11 -Wall -Wextra -O1 -fsanitize=undefined -fno-sanitize-recover -Iconsole ports/ps1/test/buttons_test.c ports/ps1/platform/buttons.c -o build/buttons_test
+	build/buttons_test
 
 ps1:
 	$(PYTHON) tools/ps1/exe/make.py release

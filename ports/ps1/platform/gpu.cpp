@@ -14,6 +14,7 @@
 
 #include "cd.hh"
 #include "platform.hh"
+#include "prompts.hh"
 #include "stack.hh"
 
 extern "C" {
@@ -192,6 +193,7 @@ void shown() {
     blocksFrame();
     const uint16_t from = ps1::lines();
     render_picture(static_cast<int>(s_picture), console_bitmap_hidden());
+    ps1::promptsAdd(s_picture);
     ps1::g_drawLines = static_cast<uint16_t>(ps1::lines() - from);
     ps1::g_drawFrame = static_cast<uint32_t>(game_frames());
     s_pending = true;

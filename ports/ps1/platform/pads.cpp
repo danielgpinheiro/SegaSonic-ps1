@@ -3,11 +3,12 @@
  *
  *    license:BSD-3-Clause
  *    The same uses as the PC's game controllers (ports/sdl/actions.c, main.c): the cross and the left stick roll the ball (ball.c),
- *    X and square jump, X picks, circle goes back. A mouse is the ball itself.
+ *    X and square jump, X picks, circle goes back, or as OPTIONS > CONTROLS says (buttons.c). A mouse is the ball itself.
  */
 #include "pads.hh"
 
 #include "ball.h"
+#include "buttons.h"
 
 #include <psyqo/advancedpad.hh>
 
@@ -21,7 +22,13 @@ using Button = psyqo::AdvancedPad::Button;
 
 static psyqo::AdvancedPad s_pads;
 
-void ps1::padsPrepare() { s_pads.initialize(psyqo::AdvancedPad::PollingMode::Fast); }
+void ps1::padsPrepare() {
+    s_pads.initialize(psyqo::AdvancedPad::PollingMode::Fast);
+    for (int player = 0; player < BUTTONS_PLAYERS; player++) buttons_defaults(player);
+}
+
+/* the buttons held, a bit each as in buttons.h */
+static uint32_t held(Pad pad) { return static_cast<uint16_t>(~s_pads.getHalfword(pad, 1)); }
 
 static struct ball s_ball[3];
 
@@ -76,10 +83,10 @@ static uint32_t mouse(int player, Pad pad, int roll[2]) {
 }
 
 static uint32_t pad(int player, Pad pad, int roll[2]) {
-    const auto down = [pad](Button button) -> int { return s_pads.isButtonPressed(pad, button); };
     const auto type = s_pads.getPadType(pad);
-    uint32_t actions = 0;
-    int across = down(Button::Right) - down(Button::Left), along = down(Button::Down) - down(Button::Up);
+    uint32_t actions = buttons_actions(player, held(pad));
+    const auto does = [&actions](int action) -> int { return (actions & ACTION_BIT(action)) != 0; };
+    int across = does(ACTION_RIGHT) - does(ACTION_LEFT), along = does(ACTION_DOWN) - does(ACTION_UP);
 
     // a jump's top speed takes a little more than the ground's: 30 in OPTIONS is 36 here
     ball_cross(&s_ball[player], across, along, console_window_settings.key_roll * 6 / 5, roll);
@@ -89,13 +96,38 @@ static uint32_t pad(int player, Pad pad, int roll[2]) {
         if (!across && (x < -62 || x > 62)) across = x;
         if (!along && (y < -62 || y > 62)) along = y;
     }
+    actions &= ~(ACTION_BIT(ACTION_LEFT) | ACTION_BIT(ACTION_RIGHT) | ACTION_BIT(ACTION_UP) | ACTION_BIT(ACTION_DOWN));
     if (across) actions |= across < 0 ? ACTION_BIT(ACTION_LEFT) : ACTION_BIT(ACTION_RIGHT);
     if (along) actions |= along < 0 ? ACTION_BIT(ACTION_UP) : ACTION_BIT(ACTION_DOWN);
-    if (down(Button::Cross)) actions |= ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_JUMP);
-    if (down(Button::Square)) actions |= ACTION_BIT(ACTION_JUMP);
-    if (down(Button::Circle)) actions |= ACTION_BIT(ACTION_BACK);
-    if (down(Button::Start)) actions |= ACTION_BIT(ACTION_START);
     return actions;
+}
+
+/* CONTROLS waits for a button: the shown player's next one is the action's. A mouse's buttons stay as they are, and so does the action
+   when another player presses and the shown one has no pad */
+static bool binding(const Pad pads[3]) {
+    static uint32_t before[3] = {~0u, ~0u, ~0u};
+    static bool taken;    // its button is still down: not one of the menu's yet
+    const int waits = console_controls_waiting(), shown = console_controls_player();
+    uint32_t all = 0;
+
+    for (int player = 0; player < 3; player++) {
+        const bool there = s_pads.isPadConnected(pads[player]), mouse = there && s_pads.getPadType(pads[player]) == psyqo::AdvancedPad::PadType::Mouse;
+        const uint32_t now = there ? held(pads[player]) : 0, pressed = now & ~before[player];
+        before[player] = now;
+        all |= now;
+        if (waits < 0 || !pressed || taken) continue;
+        if (player == shown && !mouse) {
+            uint8_t button = 0;
+            while (!(pressed >> button & 1)) button++;
+            buttons_bind(player, waits, button);
+        } else if (player != shown && s_pads.isPadConnected(pads[shown])) {
+            continue;
+        }
+        console_controls_bound();
+        taken = true;
+    }
+    if (!all) taken = false;
+    return waits >= 0 || taken;
 }
 
 void ps1::padsFrame() {
@@ -103,7 +135,9 @@ void ps1::padsFrame() {
     const bool tap = s_pads.isPadConnected(Pad::Pad1b) || s_pads.isPadConnected(Pad::Pad1c);
     const Pad pads[3] = {Pad::Pad1a, tap ? Pad::Pad1b : Pad::Pad2a, tap ? Pad::Pad1c : Pad::Pad2b};
     uint32_t held = 0, pressed, jumps = 0, starts = 0;
+    const bool waits = binding(pads);
 
+    if (console_controls_defaults()) buttons_defaults(console_controls_player());
     for (int player = 0; player < 3; player++) {
         const Pad of = pads[player];
         if (!s_pads.isPadConnected(of)) {
@@ -119,6 +153,7 @@ void ps1::padsFrame() {
         game_controls.trackball_y[player] = static_cast<uint16_t>(game_controls.trackball_y[player] + roll[1]);
         held |= actions;
     }
+    if (waits) held = jumps = starts = 0;
     pressed = held & ~before;
     before = held;
     game_controls.port_a = static_cast<uint8_t>(~((jumps & 1u) | (jumps & 4u)));

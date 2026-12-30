@@ -1440,7 +1440,7 @@ void console_backdrop(uint32_t *pixels)
 #define CONTROLS_PLAYERS    3
 #if defined(SEGASONIC_TOUCH)
 #define CONTROLS_WAITING_TEXT "PRESS A BUTTON - TOUCH TO CANCEL"    /* (a phone may have neither key nor button) */
-#elif defined(__SWITCH__)
+#elif defined(__SWITCH__) || defined(SEGASONIC_PS1)
 #define CONTROLS_WAITING_TEXT "PRESS A BUTTON"
 #else
 #define CONTROLS_WAITING_TEXT "PRESS A KEY OR BUTTON"
