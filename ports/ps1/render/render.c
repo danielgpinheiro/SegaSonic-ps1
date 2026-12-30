@@ -1067,16 +1067,31 @@ static void draw_text(const struct layer *layer, struct strand *strand)
 
 	if (page != text_page)
 		text_rows = ~0u;
-	/* characters made again (a blank one may be no more) */
+	/* The rows written, 40 cells: 3 marks of 16. (The game's font bank has the map itself in it, as characters nobody shows) */
+	for (uint32_t y = 0; y < RENDER_HEIGHT / 8u; y++)
+	{
+		uint8_t *const marks = &video_marks.cells[(page | y << 6) >> 4];
+
+		for (uint32_t i = 0; i < 3u; i++)
+			if (marks[i] & VIDEO_MARK_TEXT)
+			{
+				text_rows |= 1u << y;
+				if (page >> 13 == bank && character_known[((page | y << 6) >> 4 & 511u) + i])
+					continue;    /* (seen below) */
+				marks[i] &= (uint8_t)~VIDEO_MARK_TEXT;
+			}
+	}
+	/* characters made again: one that was looked at may be another now, a blank one no more */
 	for (uint32_t i = 0; i < 128u; i += 4u)
 	{
 		if (!((looked[i] | looked[i + 1u] | looked[i + 2u] | looked[i + 3u]) & 0x01010101u * VIDEO_MARK_TEXT))
 			continue;
-		text_rows = ~0u;
 		for (uint32_t character = 4u * i; character < 4u * i + 16u; character++)
 			if (video_marks.cells[bank << 9 | character] & VIDEO_MARK_TEXT)
 			{
 				video_marks.cells[bank << 9 | character] &= (uint8_t)~VIDEO_MARK_TEXT;
+				if (character_known[character])
+					text_rows = ~0u;
 				character_known[character] = 0;
 			}
 	}
@@ -1092,17 +1107,8 @@ static void draw_text(const struct layer *layer, struct strand *strand)
 	packet_add(strand, 1u)[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(TEXT_X, TEXT_Y);
 	for (uint32_t y = 0; y < RENDER_HEIGHT / 8u; y++)
 	{
-		/* (40 cells: 3 marks of 16) */
-		uint8_t *const marks = &video_marks.cells[(page | y << 6) >> 4];
 		bool some = false;
 
-		if ((marks[0] | marks[1] | marks[2]) & VIDEO_MARK_TEXT)
-		{
-			marks[0] &= (uint8_t)~VIDEO_MARK_TEXT;
-			marks[1] &= (uint8_t)~VIDEO_MARK_TEXT;
-			marks[2] &= (uint8_t)~VIDEO_MARK_TEXT;
-			text_rows |= 1u << y;
-		}
 		if (!(text_rows >> y & 1u))
 			continue;
 		if (!packet_room(40u * 12u))
