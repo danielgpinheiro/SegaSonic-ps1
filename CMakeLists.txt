@@ -246,7 +246,7 @@ if(SONIC_DECOMPILED)
 	target_compile_definitions(sonic_game_ps1 PUBLIC SEGASONIC_CONSOLE SEGASONIC_PS1 SEGASONIC_VERSION="${PROJECT_VERSION}")
 	add_executable(segasonic_ps1_headless ${SONIC_HEADLESS} ports/headless/console_run.c ${SONIC_PS1_TESTS}
 		ports/ps1/render/render.c ports/ps1/render/sprites.c ports/ps1/render/store.c ports/ps1/render/sets.c ports/ps1/render/cells.c ports/ps1/common/lz4_block.c
-		tools/ps1/render/render_host.c tools/ps1/render/gpu_model.c)
+		tools/ps1/render/render_host.c tools/ps1/render/gpu_model.c ports/ps1/sound/jingle.c)
 	target_compile_definitions(segasonic_ps1_headless PRIVATE RENDER_HOST)
 	target_link_libraries(segasonic_ps1_headless PRIVATE sonic_game_ps1 sonic_data)
 

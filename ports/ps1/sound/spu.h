@@ -1,0 +1,48 @@
+/*
+ *    spu.h: what the sound layer (layer.c) tells the PS1's sound chip
+ *
+ *    license:BSD-3-Clause
+ *    On the console they are the chip's registers (platform/sound.cpp has the rest of the chip); on the host tools/ps1/sound/spu_model.c.
+ */
+#ifndef PS1_SOUND_SPU_H
+#define PS1_SOUND_SPU_H
+
+#include <stdint.h>
+
+#define SPU_LOUDEST 0x3FFFu
+#define SPU_FASTEST 0x3FFFu    /* 0x1000: 44100 values a second */
+
+#ifdef __mips__
+#define SPU_VOICE(voice, at) (*(volatile uint16_t *)(0xBF801C00u + (voice) * 16u + (at)))
+
+static inline void spu_volume(uint32_t voice, uint32_t left, uint32_t right)
+{
+	SPU_VOICE(voice, 0u) = (uint16_t)left;
+	SPU_VOICE(voice, 2u) = (uint16_t)right;
+}
+
+static inline void spu_pitch(uint32_t voice, uint32_t pitch)
+{
+	SPU_VOICE(voice, 4u) = (uint16_t)pitch;
+}
+
+/* where the voice's sound is, in 8 bytes: heard from the next spu_keys_on on */
+static inline void spu_start(uint32_t voice, uint32_t at)
+{
+	SPU_VOICE(voice, 6u) = (uint16_t)at;
+}
+
+/* (the chip looks at them every other sample: two writes within 1,536 cycles are one, the second) */
+static inline void spu_keys_on(uint32_t voices)
+{
+	*(volatile uint16_t *)0xBF801D88u = (uint16_t)voices;
+	*(volatile uint16_t *)0xBF801D8Au = (uint16_t)(voices >> 16);
+}
+#else
+void spu_volume(uint32_t voice, uint32_t left, uint32_t right);
+void spu_pitch(uint32_t voice, uint32_t pitch);
+void spu_start(uint32_t voice, uint32_t at);
+void spu_keys_on(uint32_t voices);
+#endif
+
+#endif

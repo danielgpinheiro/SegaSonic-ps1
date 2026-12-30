@@ -54,6 +54,21 @@ void sound_log_tick(void)
 
 void sound_log_pass(void) { }
 
+/* a playlist's songs: one of a few events is over before a tick is */
+static void songs_of(const struct playlist_step *step)
+{
+	for (unsigned steps = 0; step && steps < 256u; steps++)
+	{
+		if (step->song > 0xF0u || !step->song)    /* (F1 and F2, a song by a number the game gives, are in no playlist) */
+			return;
+		if (step->song == 0xF0u)
+			step = step->jump;
+		if (step->song < SONGS_MADE && songs[step->song] >= game_sound + 0x10000u)
+			songs_read[step->song] = 1;
+		step++;
+	}
+}
+
 static void note(unsigned kind, unsigned number, unsigned pitch)
 {
 	struct range *const range = &played[kind][number & 0xFFu];
@@ -109,6 +124,8 @@ int main(int argc, char **argv)
 					if (played[kind][which].high)
 						printf("%X %02X %c %02X %u %u\n", group, number, kind ? 'p' : 's', which,
 							played[kind][which].low, played[kind][which].high);
+			if (!(sound_groups[group].sounds[number].flags & 0xE0u))
+				songs_of(sound_groups[group].sounds[number].playlist);
 			for (unsigned song = 0; song < SONGS_MADE; song++)
 				if (songs_read[song])
 					printf("%X %02X m %02X 0 1\n", group, number, song);

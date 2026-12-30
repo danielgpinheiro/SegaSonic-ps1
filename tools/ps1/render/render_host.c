@@ -8,6 +8,8 @@
  *    delay each time. --ps1-render-missing PATH: what the sets lack, a line each: the set, what it is, its number. --ps1-render-uses
  *    PATH: every sprite asked for: the set, its address | flags << 24, where on the stage's route
  *    (a bit each 2,048 steps), and which characters always played then (Sonic 1, Ray 2, Mighty 4). --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
+ *    --ps1-sets SONGS: nothing drawn, only the sets' changes written in the sound's events (tools/ps1/sound/compare.py). SONGS is
+ *    build/ps1pack/songs.txt, for the music to stop as the console's does when the new set lacks its song, or -.
  */
 #include "render_host.h"
 
@@ -18,6 +20,7 @@
 #include "game.h"
 #include "console.h"
 #include "game/port.h"
+#include "sound/events_log.h"
 #include "video/native.h"
 #include "video/picture.h"
 
@@ -29,7 +32,11 @@
 #define WORDS  16384u
 #define SHOTS  64
 
+void console_songs_stop(uint32_t kept);    /* ports/ps1/sound/jingle.c (sound.h and game.h do not go together) */
+
 static const char *data_path;
+static bool only_sets;
+static uint32_t songs_of_set[RENDER_SPRITE_SETS];    /* a bit each */
 static FILE *output;
 static void (*draw_shown)(void), (*sprites_out)(void);
 static uint8_t *tiles[RENDER_SPRITE_SETS], *sprites[RENDER_SPRITE_SETS];
@@ -171,6 +178,7 @@ static void set_load(void)
 	if (set == ~0u)
 		render_sprites_all(load("%s/disc/SPR_ALL.BIN", 0, NULL));
 	set = render_sprite_set();
+	SOUND_EVENT_NAMED("set", render_set());
 	if (!tiles[render_set()])
 		tiles[render_set()] = load("%s/tiles_%02x.bin", render_set(), NULL);
 	if (!sprites[set])
@@ -289,6 +297,16 @@ static void on_sprites_due(void)
 	render_sprites_due();
 }
 
+static void on_shown_sets(void)
+{
+	if (render_set_changes(set == ~0u))
+	{
+		set = render_sprite_set();
+		SOUND_EVENT_NAMED("set", render_set());
+		console_songs_stop(songs_of_set[render_set()]);
+	}
+}
+
 int render_host_option(int argc, char **argv, int *index)
 {
 	if (strcmp(argv[*index], "--ps1-render") == 0 && *index + 2 < argc)
@@ -297,6 +315,27 @@ int render_host_option(int argc, char **argv, int *index)
 		if (!(output = fopen(argv[*index + 2], "wb")))
 			return -1;
 		*index += 2;
+		return 1;
+	}
+	if (strcmp(argv[*index], "--ps1-sets") == 0)
+	{
+		FILE *const file = *index + 1 < argc ? fopen(argv[*index + 1], "r") : NULL;
+		char line[256];
+
+		only_sets = true;
+		memset(songs_of_set, -1, sizeof songs_of_set);
+		if (++*index >= argc || (!file && strcmp(argv[*index], "-") != 0))
+			return -1;
+		while (file && fgets(line, sizeof line, file))
+		{
+			const unsigned long number = strtoul(strtok(line, " \n"), NULL, 10);
+
+			songs_of_set[number] = 0;
+			for (const char *song = strtok(NULL, " \n"); song; song = strtok(NULL, " \n"))
+				songs_of_set[number] |= 1u << strtoul(song, NULL, 10);
+		}
+		if (file)
+			fclose(file);
 		return 1;
 	}
 	if (strcmp(argv[*index], "--ps1-render-missing") == 0 && *index + 1 < argc)
@@ -340,6 +379,8 @@ bool render_host_wants_picture(void)
 
 void render_host_start(void)
 {
+	if (only_sets)
+		game_hooks.frame_shown = on_shown_sets;
 	if (!output)
 		return;
 	draw_shown = game_hooks.frame_shown;

@@ -8,15 +8,17 @@ or not. A set over the room loses the least first: the samples with least above 
 every stage alike.
 
 build/ps1pack/sound_common.bin: the ADPCM every stage has, to go at SPU address START; sound_NN.bin (12: the scenes outside
-a stage): "SSSN", bytes of ADPCM, then a halfword for each of the 175 samples and of the zones (its SPU address / 8, 0: not
-in the set), then the ADPCM, to go after the common one. sound_ps1.c, sound_ps1.h: the program's tables, the samples' pages
-and rates, the patches. songs.txt: the songs of each stage (blocks.py puts them in the stage's block)."""
+a stage): a sector with "SSN2", bytes of ADPCM, bytes of songs, 0, then a halfword for each of the 175 samples and of the zones
+(its SPU address / 8, 0: not in the set); the stage's songs, in whole sectors: where each of the 18 is, in words (0: not
+there), the bytes in all, then their events; then the ADPCM, to go after the common one. sound_ps1.c, sound_ps1.h: the
+program's tables, the samples' pages and rates, the patches, the envelopes' steps. songs.txt: the songs of each stage."""
 import ctypes
 import json
 import re
 import struct
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -43,6 +45,9 @@ UNHEARD = 1e-4                 # what a patch may lose above half its rate, of i
 HEARD_TOP = 16000
 SPLIT = 1e-3                   # ... or more, with one period for all its notes, before it is kept twice (-30 dB)
 RATES = (7 / 8, 3 / 4, 5 / 8, 1 / 2)
+SONGS = 18
+LOUDER = 1.0                   # than the PC's sound: the PS1's voices have the room (tools/ps1/sound/compare.py)
+BATCH = 84 * 816 / 16107950 * 8053975 / 144 / 3    # steps of the synthesizer's envelopes in a batch of the layer's (ports/ps1/sound/layer.h)
 
 
 def tool(name):
@@ -219,8 +224,41 @@ def requests():
     return listed, played
 
 
-def heard():
-    """by set: the samples, the patches and the sounds asked for, of the tests"""
+def of_home(script):
+    """what a script of the home version's asks of each set (build/ps1pack/heard/NAME.txt): a line for each set and thing, once"""
+    made, by = OUT / "heard" / f"{script.stem}.txt", ROOT / "build/bin/segasonic_ps1_headless"
+    if not made.exists() or made.stat().st_mtime < script.stat().st_mtime:
+        made.parent.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "sound.ev"
+            subprocess.run([by, "--ps1-input", script, "--assets", program.ASSETS, "--sound-events", log, "--ps1-sets", "-"], check=True, capture_output=True)
+            lines, now, patch_of, ranges = set(), SETS - 1, {}, {}
+
+            def played(patch, pitch):
+                at = (int(pitch, 16) & 0x7FF) << (int(pitch, 16) >> 11 & 7)
+                low, high = ranges.get((now, patch), (at, at))
+                ranges[now, patch] = min(low, at), max(high, at)
+            for line in log.open():
+                what, *values = line.split()[3:] if line[0] != "#" else [""]
+                if what == "set":
+                    now = int(values[0], 16)
+                elif what == "sampled_load":
+                    lines.add(f"{now} s {int(values[1], 16)}")
+                elif what == "synth_note_on":
+                    patch_of[values[0]] = int(values[2], 16)
+                    played(patch_of[values[0]], values[1])
+                elif what == "synth_retune" and values[0] in patch_of:
+                    played(patch_of[values[0]], values[1])
+                elif what == "request":
+                    group, number = int(values[0], 16) & 0x7F, int(values[1], 16)
+                    lines.add(f"{now} r {group} {number}")
+        lines |= {f"{where} p {patch} {low} {high}" for (where, patch), (low, high) in ranges.items()}
+        made.write_text("\n".join(sorted(lines)) + "\n")
+    return made.read_text().splitlines()
+
+
+def heard(notes):
+    """by set: the samples, the patches and the sounds asked for, of the tests; the patches' lowest and highest frequencies go in 'notes'"""
     made = [defaultdict(set) for _ in range(3)]
     with ProcessPoolExecutor(6) as pool:
         for found in pool.map(census.script, sorted(census.EV.glob("*.ev"))):
@@ -228,11 +266,23 @@ def heard():
                 for where, what in one.items():
                     all_of_them[min(where, SETS - 1)] |= what
     asked = {where: {(int(group, 16) & 0x7F, int(number, 16)) for group, number in what} for where, what in made[2].items()}
+    with ThreadPoolExecutor(5) as pool:
+        for lines in pool.map(of_home, sorted((ROOT / "build/ps1test/scripts").glob("*.ssi"))):
+            for line in lines:
+                where, what, *numbers = line.split()
+                where, numbers = int(where), tuple(map(int, numbers))
+                if what in "sp":
+                    made["sp".index(what)][where].add(numbers[0])
+                    if what == "p":
+                        low, high = notes.get(numbers[0], numbers[1:])
+                        notes[numbers[0]] = min(low, numbers[1]), max(high, numbers[2])
+                else:
+                    asked.setdefault(where, set()).add(numbers)
     return made[0], made[1], asked
 
 
-def sets_of(listed):
-    samples, patches, asked = heard()
+def sets_of(listed, notes):
+    samples, patches, asked = heard(notes)
     where = defaultdict(set)
     for number, what in asked.items():
         for sound in what:
@@ -292,7 +342,9 @@ def c_tables(text, samples, pages, ratios, patches, zones, first_songs):
     out += ["const uint16_t *fm_fnumbers = made_fm_fnumbers + FM_BELOW;", "const uint16_t *pcm_rates = made_pcm_rates + PCM_BELOW;",
             "const struct midi_part *const *part_templates = made_templates;", "const struct instrument *instruments = made_instruments;",
             "const struct drum_kit *drum_kits = made_kits;", "const struct vibrato_preset *vibrato_presets = made_presets;",
-            "const struct sound_list *sound_groups = made_lists;", "const uint8_t *const *songs;    /* the stage's (platform_stage_start) */", ""]
+            "const struct sound_list *sound_groups = made_lists;",
+            f"const uint8_t *const sound_ps1_songs[{SONGS}] = {{" + ", ".join(f"made_events + {first_songs[n] - first}" if first_songs[n] < 0x10000 else "0" for n in range(SONGS)) + "};",
+            "const uint8_t *const *songs;    /* the set's (ports/ps1/sound/layer.c) */", ""]
     out.append("const uint16_t sound_ps1_sample_pages[SOUND_PS1_SAMPLES] = {" + ", ".join(str(pages[n]) for n in range(SAMPLES)) + "};")
     rate = SAMPLER / 2048 / 44100 * 4096 * 4096
     out.append("const uint16_t sound_ps1_sample_rates[SOUND_PS1_SAMPLES] = {" + ", ".join(str(round(rate * ratios[n])) for n in range(SAMPLES)) + "};")
@@ -305,6 +357,9 @@ def c_tables(text, samples, pages, ratios, patches, zones, first_songs):
         out.append(f"\t{{ 0x{patch:02X}, {index}, {count}, {{ {', '.join(map(str, record))} }} }},")
         index += count
     out.append("};")
+    attacks, ends, decays = envelope_tables()
+    for kind, name, numbers in (("uint16_t", "attacks", attacks), ("uint16_t", "attack_ends", ends), ("uint32_t", "decays", decays)):
+        out.append(f"const {kind} sound_ps1_{name}[64] = {{" + ", ".join(map(str, numbers)) + "};")
     (OUT / "sound_ps1.c").write_text("\n".join(out) + "\n")
     (OUT / "sound_ps1.h").write_text(f"""/* made by tools/ps1/pack/sounds.py */
 #ifndef SOUND_PS1_H
@@ -316,6 +371,8 @@ def c_tables(text, samples, pages, ratios, patches, zones, first_songs):
 #define SOUND_PS1_SAMPLES {SAMPLES}u
 #define SOUND_PS1_ZONES   {len(zones)}u
 #define SOUND_PS1_PATCHES {len(patches)}u
+#define SOUND_PS1_SAMPLED_GAIN {round(0.8 * 256 * LOUDER)}u    /* pan * level * this >> 8: a voice's volume, as loud as the PC's mix has it */
+#define SOUND_PS1_SYNTH_GAIN   {round(1.6 * 256 * LOUDER)}u    /* a zone's gain * this >> 8: the same at no attenuation */
 
 struct sound_ps1_zone
 {{
@@ -334,26 +391,48 @@ extern const uint16_t sound_ps1_sample_pages[SOUND_PS1_SAMPLES];     /* pages of
 extern const uint16_t sound_ps1_sample_rates[SOUND_PS1_SAMPLES];    /* the program's rate * this >> 12: the PS1's pitch */
 extern const struct sound_ps1_zone sound_ps1_zones[SOUND_PS1_ZONES];
 extern const struct sound_ps1_patch sound_ps1_patches[SOUND_PS1_PATCHES];
+extern const uint8_t *const sound_ps1_songs[{SONGS}];                      /* the short ones, always there; NULL: a set's */
+/* the synthesizer's envelopes: what a batch of the layer's does to an attenuation (8 bits of fraction) at each rate */
+extern const uint16_t sound_ps1_attacks[64], sound_ps1_attack_ends[64];    /* level * attack >> 16 - end */
+extern const uint32_t sound_ps1_decays[64];                                /* + decay */
 
 #endif
 """)
 
 
-def write_songs(sets, places, sizes, memory):
-    """sound_songs.c: each stage's songs in its block, with the 128 songs' table of that stage (one it has not is the empty song)"""
-    out = ["/* made by tools/ps1/pack/sounds.py */", "#include <stdint.h>", ""]
-    # (0xFF 0x2F: the end of the track)
-    out.append("static const uint8_t no_song[4] = { 0, 0xFF, 0x2F, 0 };")
-    for number, (_, _, songs) in enumerate(sets):
-        room = f'__attribute__((section(".stage_{number:02x}.b.songs"), aligned(4)))'
-        for song in sorted(songs):
-            data = memory[places[song]:places[song] + sizes[places[song]]]
-            out.append(f"static const uint8_t song_{number:02x}_{song:02x}[] {room} = {{"
-                       + "".join(("\n\t" if i % 32 == 0 else "") + f"{b}," for i, b in enumerate(data)) + "\n};")
-        out.append(f"static const uint8_t *const songs_{number:02x}[18] {room} = {{ "
-                   + ", ".join(f"song_{number:02x}_{s:02x}" if s in songs else "no_song" for s in range(18)) + " };")
-    out.append(f"const uint8_t *const *const sound_ps1_songs[{SETS}] = {{ " + ", ".join(f"songs_{n:02x}" for n in range(SETS)) + " };")
-    (OUT / "sound_songs.c").write_text("\n".join(out) + "\n")
+def envelope_steps():
+    """the 64 rates' table of runtime/src/sampler.c: how much the envelope moves on each of eight steps"""
+    text = (ROOT / "runtime/src/sampler.c").read_text()
+    words = re.findall(r"0x([0-9A-F]{8})", text[text.index("envelope_steps[64]"):text.index("};", text.index("envelope_steps[64]"))])
+    assert len(words) == 64
+    return [[int(word, 16) >> 4 * i & 15 for i in range(8)] for word in words]
+
+
+def envelope_tables():
+    """what a batch does to an attenuation of 8 bits of fraction, by rate: on attack 'level * attacks >> 16 - ends', else '+ decays'"""
+    attacks, ends, decays = [], [], []
+    for rate, steps in enumerate(envelope_steps()):
+        moves = BATCH / 2 ** max(0, 11 - (rate >> 2))
+        # (level -= ((level + 1) * step + 15) >> 4: what it cuts off is a half as a mean)
+        factor = float(np.prod([1 - step / 16 for step in steps])) ** (1 / 8)
+        cut = sum((step + 7.5) / 16 for step in steps if step) / 8
+        whole = factor ** moves
+        attacks.append(min(65535, round(whole * 65536)))
+        ends.append(round(256 * cut * ((1 - whole) / (1 - factor) if factor < 1 else 0)))
+        decays.append(round(256 * moves * sum(steps) / 8))
+    return attacks, ends, decays
+
+
+def songs_of(songs, places, sizes, memory):
+    """a set's songs as its file has them"""
+    table, data = [], bytearray()
+    for song in range(SONGS):
+        table.append(SONGS + 1 + len(data) // 4 if song in songs else 0)
+        if song in songs:
+            data += memory[places[song]:places[song] + sizes[places[song]]]
+            data += bytes(-len(data) % 4)
+    table.append(4 * (SONGS + 1) + len(data))
+    return struct.pack(f"<{SONGS + 1}I", *table) + data if songs else b""
 
 
 def len_after(values, ratio):
@@ -362,7 +441,7 @@ def len_after(values, ratio):
 
 def main():
     listed, notes = requests()
-    sets = sets_of(listed)
+    sets = sets_of(listed, notes)
     text = subprocess.run([tool("sound_tables"), program.ASSETS, OUT / "sound_data.bin"], check=True, capture_output=True, text=True).stdout
     text, songs, sample_lines = re.split(r"/-\w+\n", text)
     song_places = {int(line.split()[1]): int(line.split()[2]) for line in songs.splitlines()}
@@ -405,6 +484,8 @@ def main():
         shared += data_of(piece)
     (OUT / "sound_common.bin").write_bytes(shared)
     print(f"in every set: {len(common[0])} samples, {len(common[1])} patches, {len(shared) / 1024:.0f} KB")
+    # (a song: its piece of the sound's data)
+    pieces_of = {int(p["address"], 16): p["size"] for p in json.loads((ROOT / "assets/sound/data/layout.json").read_text())["pieces"]}
     for number, (needs, voices, _) in enumerate(sets):
         own, where = bytearray(), dict(places)
         for piece in pieces(needs - common[0], voices - common[1]):
@@ -413,16 +494,16 @@ def main():
         assert len(shared) + len(own) == sizes[number] <= ROOM
         table = [where.get(("s", n), 0) // 8 for n in range(SAMPLES)] + [where.get(("z", z), 0) // 8 for z in range(len(zones))]
         table += [0] * (len(table) % 2)
-        (OUT / f"sound_{number:02x}.bin").write_bytes(b"SSSN" + struct.pack(f"<I{len(table)}H", len(own), *table) + own)
+        songs = songs_of(sets[number][2], song_places, pieces_of, memory)
+        head = b"SSN2" + struct.pack(f"<3I{len(table)}H", len(own), len(songs), 0, *table)
+        assert len(head) <= 2048
+        (OUT / f"sound_{number:02x}.bin").write_bytes(head.ljust(2048, b"\0") + songs + bytes(-len(songs) % 2048) + own)
         print(f"{'stage ' + format(number, '02X') if number < SETS - 1 else 'scenes'}: {len(needs)} samples, {len(voices)} patches, "
               f"{sizes[number] / 1024:.0f} KB of {ROOM / 1024:.0f}, {len(own) / 1024:.0f} its own")
     c_tables(text, samples, pages, ratios, patches, zones, song_places)
     (OUT / "songs.txt").write_text("".join(f"{number} {' '.join(map(str, sorted(songs)))}\n" for number, (_, _, songs) in enumerate(sets)))
-    # (a song: its piece of the sound's data)
-    pieces_of = {int(p["address"], 16): p["size"] for p in json.loads((ROOT / "assets/sound/data/layout.json").read_text())["pieces"]}
     used_songs = sorted(set().union(*(songs for _, _, songs in sets)))
     (OUT / "song_sizes.txt").write_text("".join(f"{n} {pieces_of[song_places[n]]}\n" for n in used_songs))
-    write_songs(sets, song_places, pieces_of, memory)
     # what verify_sounds.c compares: each sample's place, values before and now; each zone's, with its periods and loop
     lines = [f"s {n} {sample_places[n]} {len(samples[n])} {len_after(samples[n], ratios[n])} {round(ratios[n] * 8)}" for n in used]
     lines += [f"z {i} {SOUND_BYTES + z[5]} {len(z[4])} {z[2]} {z[3]} {zone_data[i][1]}" for i, z in enumerate(zones)]

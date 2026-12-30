@@ -139,15 +139,17 @@ int main(int argc, char **argv)
 	{
 		uint8_t *const file = load(argv[set], &size);
 		uint32_t own;
-		const uint32_t entries = (SAMPLES + zone_count + 1u) & ~1u;
-		const uint16_t *const table = (const uint16_t *)(file + 8);
+		uint32_t songs;
+		const uint16_t *const table = (const uint16_t *)(file + 16);
 
 		memcpy(&own, file + 4, 4);
-		if (memcmp(file, "SSSN", 4) != 0 || size != 8u + 2u * entries + own || START + common + own > MEMORY)
+		memcpy(&songs, file + 8, 4);
+		songs = (songs + 2047u) & ~2047u;
+		if (memcmp(file, "SSN2", 4) != 0 || size != 2048u + songs + own || START + common + own > MEMORY)
 			return printf("%s: not a set\n", argv[set]), 1;
 		memset(spu, 0xFF, sizeof spu);
 		memcpy(spu + START, shared, common);
-		memcpy(spu + START + common, file + 8u + 2u * entries, own);
+		memcpy(spu + START + common, file + 2048u + songs, own);
 		const uint32_t end = START + (uint32_t)common + own;
 		for (unsigned i = 0; i < SAMPLES + zone_count; i++)
 		{
