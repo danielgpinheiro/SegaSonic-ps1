@@ -14,12 +14,14 @@
 #include "fiber.hh"
 #include "gpu.hh"
 #include "platform.hh"
+#include "sound.hh"
 #include "stack.hh"
 
 extern "C" {
 #include "../test/input_script.h"
 #include "../test/state_compact.h"
 #include "../render/render.h"
+#include "../sound/layer.h"
 
 ps1_test_run ps1_test;
 }
@@ -49,6 +51,15 @@ bool ps1::testOpen() {
     s_playing = true;
     if (ps1_test_paced != 1) gpuWaitForSprites();
     return true;
+}
+
+bool ps1::testCompares() { return s_playing && ps1_test_paced != 1; }
+
+extern "C" void sound_log_event(const char *name, const unsigned *values, size_t count) {
+    static uint32_t hash = 0x811C9DC5u;
+    while (*name) hash = (hash ^ static_cast<uint8_t>(*name++)) * 0x01000193u;
+    for (size_t i = 1; i < count; i++) hash = (hash ^ values[i]) * 0x01000193u;
+    if (++ps1_test.sound_events % 128u == 0 && ps1_test.sound_events / 128u <= 1024) ps1_test.sound_hashes[ps1_test.sound_events / 128u - 1] = hash;
 }
 
 void ps1::testControls() { input_script_frame(); }
@@ -85,6 +96,9 @@ static void over() {
     ps1_test.late = render_counts.sprites_late;
     ps1_test.missing = render_counts.sprites_missing + render_counts.tiles_missing;
     ps1_test.full = render_counts.packets_full + render_counts.uploads_full + render_counts.list_full + render_counts.cache_full;
+    ps1_test.sound_missing = sound_counts.missing;
+    ps1_test.sound_spent = g_soundTime.spent;
+    ps1_test.sound_longest = g_soundTime.longest;
     ps1_test.done = 1;
     ramsyscall_printf("SEGA TEST done, %u frames\n", static_cast<unsigned>(ps1_test.frames));
 }

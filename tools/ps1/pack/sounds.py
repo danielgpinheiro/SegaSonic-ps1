@@ -503,7 +503,6 @@ def main():
     c_tables(text, samples, pages, ratios, patches, zones, song_places)
     (OUT / "songs.txt").write_text("".join(f"{number} {' '.join(map(str, sorted(songs)))}\n" for number, (_, _, songs) in enumerate(sets)))
     used_songs = sorted(set().union(*(songs for _, _, songs in sets)))
-    (OUT / "song_sizes.txt").write_text("".join(f"{n} {pieces_of[song_places[n]]}\n" for n in used_songs))
     # what verify_sounds.c compares: each sample's place, values before and now; each zone's, with its periods and loop
     lines = [f"s {n} {sample_places[n]} {len(samples[n])} {len_after(samples[n], ratios[n])} {round(ratios[n] * 8)}" for n in used]
     lines += [f"z {i} {SOUND_BYTES + z[5]} {len(z[4])} {z[2]} {z[3]} {zone_data[i][1]}" for i, z in enumerate(zones)]

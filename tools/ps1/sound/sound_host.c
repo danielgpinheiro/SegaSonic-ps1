@@ -9,6 +9,7 @@
  *        CYCLE s SET              another set of sounds
  *        CYCLE e                  the end
  *    EVENTS gets the layer's events as upstream's log has them, OUT.pcm the sound: left and right, 32 bits, 44100 a second.
+ *    EVENTS.hash: the events' hash after 128, 256... (as ports/ps1/platform/test_run.cpp has them).
  *    'batches': the program runs by batches, as from the console's timer, and not by the game's time.
  */
 #include "../../../ports/ps1/sound/layer.h"
@@ -25,12 +26,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-static FILE *events, *output;
+static FILE *events, *hashes, *output;
 static uint64_t now;
 static const char *pack;
 
 void sound_log_event(const char *name, const unsigned *values, size_t count)
 {
+	static uint32_t hash = 0x811C9DC5u, made;
+
+	for (const char *at = name; *at; at++)
+		hash = (hash ^ (uint8_t)*at) * 0x01000193u;
+	for (size_t index = 1; index < count; index++)
+		hash = (hash ^ values[index]) * 0x01000193u;
+	if (++made % 128u == 0)
+		fwrite(&hash, 4, 1, hashes);
 	fprintf(events, "%s", name);
 	for (size_t index = 1; index < count; index++)
 		fprintf(events, " %X", values[index]);
@@ -106,6 +115,9 @@ int main(int argc, char **argv)
 	if (argc < 4 || !(events = fopen(argv[2], "w")) || !(output = fopen(argv[3], "wb")))
 		return 2;
 	pack = argv[1];
+	snprintf(line, sizeof line, "%s.hash", argv[2]);
+	if (!(hashes = fopen(line, "wb")))
+		return 2;
 	sound_power_on();
 	set_open(SOUND_SETS - 1u);
 	platform_sound_start();
@@ -158,6 +170,7 @@ int main(int argc, char **argv)
 			set_open(a);
 	}
 	fclose(events);
+	fclose(hashes);
 	fclose(output);
 	printf("%u batches, %u notes, %u missing, %u songs cut, %u notes waited at most\n", sound_counts.batches, sound_counts.notes, sound_counts.missing,
 		sound_counts.songs_cut, sound_counts.strikes_most);

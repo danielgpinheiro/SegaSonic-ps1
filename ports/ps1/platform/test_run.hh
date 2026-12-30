@@ -25,10 +25,14 @@ extern "C" struct ps1_test_run {
     uint32_t pictures[1024];                       /* the pictures of frames 0, 32, 64..., 0: none */
     uint8_t lines[16384];                          /* each frame's horizontal blanks, the disc's apart, 255 at most */
     uint8_t draw[16384];                           /* what of them its list took */
+    uint32_t sound_events;                         /* what the sound program asked for, in the game's own time */
+    uint32_t sound_missing, sound_spent, sound_longest;    /* notes without a sound; of the CPU's clock / 8, the timer's interrupts */
+    uint32_t sound_hashes[1024];                   /* after 128 events, 256... */
 } ps1_test;
 
 namespace ps1 {
 bool testOpen();                       /* false: no script on the disc */
+bool testCompares();                   /* the game's own time, and not the console's: nothing is as it is played */
 void testControls();
 void testFrame();                      /* the game finished a frame */
 bool testFrames(void (*frame)());      /* false: no test runs */
@@ -38,6 +42,7 @@ bool testFrames(void (*frame)());      /* false: no test runs */
 
 namespace ps1 {
 inline bool testOpen() { return false; }
+inline bool testCompares() { return false; }
 inline void testControls() {}
 inline void testFrame() {}
 inline bool testFrames(void (*)()) { return false; }

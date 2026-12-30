@@ -56,6 +56,20 @@ def wanted(name, folder, wav):
     return events, does + [f"{last + 16107950} e"]
 
 
+def expected(name):
+    """(how many events a script has, their hashes: one after each 128) as the layer has them on the host, for tools/ps1/exe/run.py"""
+    program()
+    kept = HOST.parent / "expected" / f"{name}.bin"
+    if not kept.exists() or kept.stat().st_mtime < max(path.stat().st_mtime for path in (HOST, PACK / "songs.txt", BUILD / "segasonic_ps1_headless", SCRIPTS / f"{name}.ssi")):
+        kept.parent.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory() as folder:
+            events, does = wanted(name, Path(folder), False)
+            subprocess.run([HOST, PACK, Path(folder) / "ps1.ev", "/dev/null"], input="\n".join(does) + "\n", check=True, capture_output=True, text=True)
+            kept.write_bytes(len(events).to_bytes(4, "little") + (Path(folder) / "ps1.ev.hash").read_bytes())
+    made = np.frombuffer(kept.read_bytes(), np.uint32)
+    return int(made[0]), made[1:]
+
+
 def levels(sound, rate, moments):
     """RMS by band and moment, one side after the other"""
     size = 4096

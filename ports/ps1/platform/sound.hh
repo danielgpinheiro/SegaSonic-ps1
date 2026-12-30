@@ -1,0 +1,24 @@
+/*
+ *    sound.hh: the sound chip, a set's sounds and songs in it and in the memory, and the timer the sound program runs from
+ *
+ *    license:BSD-3-Clause
+ *    What the program does and what of it is heard is ports/ps1/sound's (layer.h).
+ */
+#pragma once
+#include <stdint.h>
+
+namespace ps1 {
+
+/* The chip silent, the sounds every set has in it, and the program's time: the timer's, or, for a test whose events are compared,
+   the game's own ('timed' false). 'room' is free for as long as it lasts. Nothing without the sounds' files on the disc */
+void soundStart(uint8_t *room, bool timed);
+
+/* Another set's: its file is read to 'room', its songs go to the end of the room, which is 'end'. The bytes they take there */
+uint32_t soundSet(uint32_t set, uint8_t *room, uint8_t *end);
+
+struct SoundTime {
+    uint32_t spent, longest;    /* of the CPU's clock / 8, in the timer's interrupts, and the longest of them */
+};
+extern volatile SoundTime g_soundTime;
+
+}  // namespace ps1

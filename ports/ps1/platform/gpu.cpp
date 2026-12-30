@@ -15,7 +15,9 @@
 #include "cd.hh"
 #include "platform.hh"
 #include "prompts.hh"
+#include "sound.hh"
 #include "stack.hh"
+#include "test_run.hh"
 
 extern "C" {
 #include "../render/render.h"
@@ -29,7 +31,6 @@ extern uint8_t __arena_start[], __arena_end[];
 
 namespace {
 
-constexpr uint32_t kSoundBytes = 40960;      /* of the arena: a stage's songs (tools/ps1/pack/layout.py) */
 constexpr uint32_t kIndexSectors = 12;       /* the most a set's index takes */
 constexpr uint32_t kReadBlocks = 4;          /* in one read while the game goes on */
 
@@ -141,10 +142,10 @@ void setLoad() {
     ps1::cdRead(DISC_TILES(wanted), 0, tiles, __arena_start);
     render_tiles_set(__arena_start, __arena_start + tiles * 2048);
 
-    /* the lists and the room to unpack in; the packed sprites get the rest, whole or as blocks (store.h) */
+    /* the songs, the lists and the room to unpack in; the packed sprites get the rest, whole or as blocks (store.h) */
     uint32_t words, unpack;
     render_memory_needs(wanted, &words, &unpack);
-    uint8_t *const end = __arena_end - kSoundBytes;
+    uint8_t *const end = __arena_end - ps1::soundSet(wanted, __arena_start, __arena_end);
     uint8_t *const lists = end - words * 8;
     render_memory(reinterpret_cast<uint32_t *>(lists), words, lists - unpack, unpack);
     const uint32_t room = static_cast<uint32_t>(lists - unpack - __arena_start);
@@ -199,6 +200,14 @@ void shown() {
     s_pending = true;
 }
 
+/* (a test without pictures) */
+void shownNot() {
+    static bool some;
+    if (!render_set_changes(!some)) return;
+    some = true;
+    ps1::soundSet(render_set(), __arena_start, __arena_end);
+}
+
 }  // namespace
 
 namespace ps1 {
@@ -213,7 +222,11 @@ void ps1::gpuWait() {
 }
 
 void ps1::gpuStart() {
-    if (!cdFileSize(DISC_SPR(RENDER_SCENES))) return;
+    soundStart(__arena_start, !testCompares());
+    if (!cdFileSize(DISC_SPR(RENDER_SCENES))) {
+        game_hooks.frame_shown = shownNot;
+        return;
+    }
     render_power_on();
     cdRead(DISC_SPR_ALL, 0, 1, s_allHead);
     game_hooks.frame_shown = shown;

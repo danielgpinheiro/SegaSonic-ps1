@@ -40,7 +40,7 @@ SPRITE_SETS = SETS + len(DEMOS)
 SECTOR = 2048
 MADE_UP = ("poked", "pokes", "crafted", "dead_", "unspawned", "variants", "test_mode")
 
-# KB. RAM: a stage's block, its code and its songs (180 of data + 40 of overlay). VRAM: what is left for tiles beside
+# KB. RAM: a stage's block, its code and its songs, which lie at the arena's end (180 of data + 40 of overlay). VRAM: what is left for tiles beside
 # two pictures of 320 x 224, the palettes (32: phase 0), the sprites' cache and the bitmap.
 STAGE_ROOM = 180 + 40
 TILE_ROOM = 1024 - 280 - 32 - 340 - 80
@@ -279,8 +279,6 @@ def main():
     of, all_of = animations()
     common = commonness([p for p in CENSUS.glob("*.frames") if not any(word in p.stem for word in MADE_UP)], of)
     sets, shown, unknown = uses(frames, of)
-    songs = {int(line.split()[0]): list(map(int, line.split()[1:])) for line in (OUT / "songs.txt").read_text().splitlines()}
-    song_bytes = {int(line.split()[0]): int(line.split()[1]) for line in (OUT / "song_sizes.txt").read_text().splitlines()}
     of_stage, code, sizes = sections()
     lines, disc, over = [], [], []
 
@@ -296,9 +294,9 @@ def main():
         tiles_raw = (OUT / f"tiles_{number:02x}.bin").read_bytes()
         tiles = struct.unpack_from("<I", tiles_raw, 4)[0] / 8
         sound = (OUT / f"sound_{number:02x}.bin").read_bytes()
-        spu = (struct.unpack_from("<I", sound, 4)[0] + disc[0][1]) / 1024
+        own_sounds, music = struct.unpack_from("<2I", sound, 4)
+        spu = (own_sounds + disc[0][1]) / 1024
         own = code.get(number, 0)
-        music = sum(song_bytes[song] for song in songs[number])
         ram = (of_stage[number] + own + music) / 1024
         put(f"TILES_{name}.BIN", tiles_raw)
         put(f"SOUND_{name}.BIN", sound)
@@ -316,7 +314,7 @@ def main():
         notes = ("  tiles over the plan's 200: takes the reserve" if tiles > TILE_PLAN else "") + ("  streams" if packed > SPRITE_ROOM else "")
         lines.append(f"{'stage ' + name if number < SETS - 1 else 'scenes  '}  {of_stage[number] / 1024:5.0f} {own / 1024:5.0f} {music / 1024:5.0f}  "
                      f"= {ram:3.0f} | {tiles:10.0f} | {spu:9.0f} | {struct.unpack_from('<H', file, 4)[0]:15}, {packed:6.0f}, {wanted[0]:4.0f}, {wanted[1]:4.0f}             | "
-                     f"{ram + len(tiles_raw) / 1024 + len(sound) / 1024:6.0f}{notes}")
+                     f"{ram + len(tiles_raw) / 1024 + (len(sound) - music) / 1024:6.0f}{notes}")
     for stage, number in DEMOS.items():
         size = put(f"SPR_{number:02X}.BIN", sprite_file(frames, [(0xFFFFFFFF, ANYBODY, 0, sorted(sets[number]))], data)) / 1024
         lines.append(f"demo {stage:02X}: {len(sets[number])} sprites, {size:.0f} KB")

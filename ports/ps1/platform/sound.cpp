@@ -1,0 +1,225 @@
+/*
+ *    sound.cpp: sound.hh
+ *
+ *    license:BSD-3-Clause
+ *    Root counter 2 counts the CPU's clock / 8 and goes round freely: its interrupt's target is put where the next batch of the sound
+ *    program is due, or a note before it, so what one is late by the next is not. The BIOS calls us first of all at an interrupt; its
+ *    stack is small, the program has one of its own.
+ */
+#include "sound.hh"
+
+#include <psyqo/hardware/cpu.hh>
+#include <psyqo/kernel.hh>
+
+/* (hwregs.h's names are macros: after psyqo's, which has some of them too) */
+#include <common/hardware/counters.h>
+#include <common/hardware/dma.h>
+#include <common/hardware/spu.h>
+#include <common/psxlibc/handlers.h>
+#include <common/syscalls/syscalls.h>
+
+#include "cd.hh"
+#include "platform.hh"
+#include "test_run.hh"
+
+extern "C" {
+#include "../sound/layer.h"
+#include "game/port.h"
+#include "sound_ps1.h"
+
+void ps1_call_on_stack(void (*function)(), void *top);    /* call_on_stack.S */
+}
+
+namespace ps1 {
+volatile SoundTime g_soundTime;
+}
+
+namespace {
+
+constexpr uint32_t kStackBytes = 1536;
+constexpr uint32_t kHeadBytes = 16;
+constexpr uint32_t kTimer = static_cast<uint32_t>(psyqo::Hardware::CPU::IRQ::Timer2);
+
+alignas(8) uint8_t s_stack[kStackBytes];
+alignas(4) uint8_t s_places[2048 - kHeadBytes];    /* the set's */
+uint32_t s_commonEnd;                               /* in the chip's memory; 0: there is no sound */
+bool s_timed;
+uint16_t s_batch, s_strike;                         /* when the next ones are due */
+
+uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
+
+/* ---- the chip's memory ---- */
+
+void transfer(uint16_t mode) {
+    SPU_CTRL = static_cast<uint16_t>((SPU_CTRL & ~0x30u) | mode);
+    for (uint32_t i = 0; (SPU_STATUS & 0x30u) != mode && i < 65536; i++) {
+    }
+}
+
+/* 'bytes' is of 16 */
+void chipWrite(uint32_t to, const uint8_t *from, uint32_t bytes) {
+    for (uint32_t words = bytes / 4; words;) {
+        const uint32_t block = words >= 16 ? 16 : 4, blocks = words / block;
+        transfer(0);
+        SPU_RAM_DTA = static_cast<uint16_t>(to / 8);
+        transfer(0x20);
+        SBUS_DEV4_CTRL = SBUS_DEV4_CTRL & ~(0xfu << 24);
+        DPCR = DPCR | 0x80000u;
+        DMA_CTRL[DMA_SPU].MADR = reinterpret_cast<uintptr_t>(from) & 0xffffffu;
+        DMA_CTRL[DMA_SPU].BCR = blocks << 16 | block;
+        psyqo::Kernel::dmaReleaseBarrier();
+        DMA_CTRL[DMA_SPU].CHCR = 0x01000201;
+        for (uint32_t i = 0; (DMA_CTRL[DMA_SPU].CHCR & 0x01000000u) && i < 0x400000; i++) {
+        }
+        for (uint32_t i = 0; (SPU_STATUS & 0x400u) && i < 65536; i++) {
+        }
+        words -= blocks * block;
+        from += blocks * block * 4;
+        to += blocks * block * 4;
+    }
+    transfer(0);
+}
+
+void chipStart() {
+    alignas(4) static const uint8_t silence[16] = {0, 5};    /* (a block that goes round) */
+    SPU_CTRL = 0;
+    SPU_VOL_MAIN_LEFT = 0;
+    SPU_VOL_MAIN_RIGHT = 0;
+    SPU_REVERB_LEFT = 0;
+    SPU_REVERB_RIGHT = 0;
+    SPU_PITCH_MOD_LOW = 0;
+    SPU_PITCH_MOD_HIGH = 0;
+    SPU_NOISE_EN_LOW = 0;
+    SPU_NOISE_EN_HIGH = 0;
+    SPU_REVERB_EN_LOW = 0;
+    SPU_REVERB_EN_HIGH = 0;
+    SPU_VOL_CD_LEFT = 0;
+    SPU_VOL_CD_RIGHT = 0;
+    SPU_VOL_EXT_LEFT = 0;
+    SPU_VOL_EXT_RIGHT = 0;
+    SPU_RAM_DTC = 4;
+    SPU_CTRL = 0xC000;
+    chipWrite(0x1000, silence, sizeof silence);
+    /* the voices' own envelopes at their top at once, and staying there: how loud one is, is its volume (layer.c) */
+    for (uint32_t voice = 0; voice < 24; voice++) {
+        SPU_VOICES[voice].volumeLeft = 0;
+        SPU_VOICES[voice].volumeRight = 0;
+        SPU_VOICES[voice].sampleRate = 0;
+        SPU_VOICES[voice].sampleStartAddr = 0x1000 / 8;
+        SPU_VOICES[voice].adsrLo = 0x000F;
+        SPU_VOICES[voice].adsrHi = 0;
+    }
+    SPU_KEY_ON_LOW = 0xFFFF;
+    SPU_KEY_ON_HIGH = 0x00FF;
+    SPU_VOL_MAIN_LEFT = 0x3FFF;
+    SPU_VOL_MAIN_RIGHT = 0x3FFF;
+}
+
+/* ---- the program's time ---- */
+
+uint16_t now() {
+    uint16_t a, b = COUNTERS[2].value;
+    do {
+        a = b;
+        b = COUNTERS[2].value;
+    } while (static_cast<uint16_t>(b - a) > 2);
+    return b;
+}
+
+bool due(uint16_t when, uint16_t at) { return static_cast<int16_t>(when - at) <= 0; }
+
+void work() {
+    const uint16_t from = now();
+    for (;;) {
+        const uint16_t at = now();
+        if (due(s_batch, at)) {
+            sound_batch();
+            s_strike = static_cast<uint16_t>(s_batch + SOUND_STRIKE_COUNTS);
+            s_batch = static_cast<uint16_t>(s_batch + SOUND_BATCH_COUNTS);
+        } else if (sound_strike_waits() && due(s_strike, at)) {
+            sound_strike();
+            s_strike = static_cast<uint16_t>(s_strike + SOUND_STRIKE_COUNTS);
+        } else {
+            const uint16_t next = sound_strike_waits() && static_cast<int16_t>(s_strike - s_batch) < 0 ? s_strike : s_batch;
+            COUNTERS[2].target = next;
+            if (static_cast<int16_t>(next - now()) > 8) break;    /* (or it may be past before it is looked at) */
+            while (!due(next, now())) {
+            }
+        }
+    }
+    const uint32_t took = static_cast<uint16_t>(now() - from);
+    ps1::g_soundTime.spent = ps1::g_soundTime.spent + took;
+    if (took > ps1::g_soundTime.longest) ps1::g_soundTime.longest = took;
+}
+
+int interrupt() {
+    using psyqo::Hardware::CPU::IMask;
+    using psyqo::Hardware::CPU::IReg;
+    if (!(IReg.access() & IMask.access() & kTimer)) return 0;
+    IReg.access() = ~kTimer;
+    ps1_call_on_stack(work, s_stack + sizeof s_stack);
+    return 0;
+}
+HandlerInfo s_handler = {nullptr, nullptr, interrupt, 0};
+
+void hold() {
+    if (s_timed) psyqo::Hardware::CPU::IMask.access() = psyqo::Hardware::CPU::IMask.access() & ~kTimer;
+}
+
+/* (goes on from now: what was held is not made up for) */
+void goOn() {
+    if (!s_timed) return;
+    s_batch = static_cast<uint16_t>(now() + SOUND_BATCH_COUNTS);
+    COUNTERS[2].target = s_batch;
+    psyqo::Hardware::CPU::IReg.access() = ~kTimer;
+    psyqo::Hardware::CPU::IMask.access() = psyqo::Hardware::CPU::IMask.access() | kTimer;
+}
+
+/* (all of a test's notes at once: only what is asked for is compared) */
+void timePasses(uint64_t until) {
+    sound_until(until);
+    while (sound_strike_waits()) sound_strike();
+}
+
+}  // namespace
+
+void ps1::soundStart(uint8_t *room, bool timed) {
+    const uint32_t bytes = cdFileSize(DISC_SOUND_COMMON);
+    chipStart();
+    sound_set_leaves(0);
+    if (!bytes) return;
+    cdRead(DISC_SOUND_COMMON, 0, sectors(bytes), room);
+    chipWrite(SOUND_PS1_START, room, bytes);
+    s_commonEnd = SOUND_PS1_START + bytes;
+    sound_places(nullptr);
+    sound_songs(nullptr);
+    if (!timed) {
+        game_hooks.time_passes = timePasses;
+        return;
+    }
+    psyqo::Kernel::fastEnterCriticalSection();
+    syscall_sysEnqIntRP(0, &s_handler);
+    psyqo::Kernel::fastLeaveCriticalSection();
+    COUNTERS[2].mode = 0x250;    /* the clock / 8, an interrupt each time at the target, round at 65536 */
+    s_timed = true;
+    goOn();
+}
+
+uint32_t ps1::soundSet(uint32_t set, uint8_t *room, uint8_t *end) {
+    const uint32_t bytes = cdFileSize(DISC_SOUND(set));
+    if (!s_commonEnd || !bytes) return 0;
+    /* (the music goes on while it is read) */
+    cdRead(DISC_SOUND(set), 0, sectors(bytes), room);
+    const uint32_t *const head = reinterpret_cast<const uint32_t *>(room);
+    const uint32_t own = head[1], songs = head[2], taken = (songs + 15) & ~15u;
+    psyqo::Kernel::assert(head[0] == 0x324E5353u && s_commonEnd + own <= 512 * 1024, "the set's sounds");
+    hold();
+    sound_set_leaves(s_commonEnd);
+    __builtin_memcpy(s_places, room + kHeadBytes, sizeof s_places);
+    __builtin_memcpy(end - taken, room + 2048, songs);
+    chipWrite(s_commonEnd, room + 2048 + sectors(songs) * 2048, own);
+    sound_places(reinterpret_cast<const uint16_t *>(s_places));
+    sound_songs(songs ? reinterpret_cast<const uint32_t *>(end - taken) : nullptr);
+    goOn();
+    return taken;
+}

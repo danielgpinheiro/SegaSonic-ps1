@@ -60,11 +60,6 @@ void platform_stage_start(uint32_t stage) {
 /* the data were linked with the program */
 void game_tables_attach(void) {}
 
-/* phase 7 */
-void platform_sound_start(void) {}
-void platform_sound_command(uint8_t, uint8_t) {}
-void platform_sound_hold(uint8_t) {}
-
 void function_not_here(void) { ps1::stop(0xF0F0F0F0u, s_loaded); }
 }
 

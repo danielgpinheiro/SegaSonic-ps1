@@ -28,9 +28,10 @@ PREFIX = build.PREFIX
 CPP = ["-std=c++20", "-march=mips1", "-mabi=32", "-EL", "-fno-pic", "-mno-shared", "-mno-abicalls", "-mfp32", "-mno-llsc", "-fno-stack-protector",
        "-ffreestanding", "-ffunction-sections", "-fdata-sections", "-mno-gpopt", "-G0", "-fomit-frame-pointer", "-fno-builtin", "-fno-strict-aliasing",
        "-Wno-attributes", "-Wall", "-fno-exceptions", "-fno-rtti", "-DSEGASONIC_CONSOLE", "-DSEGASONIC_PS1", "-DSEGASONIC_VIDEO_PACKED"]
-CPP_INCLUDES = ["build/ps1", "ports/ps1/platform", "ports/ps1/test", "runtime/include", "runtime/src", "src", "console", "build/nugget", "build/nugget/third_party/EASTL/include",
+CPP_INCLUDES = ["build/ps1", "build/ps1pack", "ports/ps1/platform", "ports/ps1/test", "runtime/include", "runtime/src", "src", "console", "build/nugget", "build/nugget/third_party/EASTL/include",
                 "build/nugget/third_party/EABase/include/Common"]
 OWN_NAMES = ("-Dsnprintf=game_snprintf", "-Dvsnprintf=game_vsnprintf")    # (the SDK has its own)
+NOT_ITS_SOUND = (ROOT / "console/jingle.c", ROOT / "src/sound/tables.c")    # (ports/ps1/sound/jingle.c, build/ps1pack/sound_ps1.c)
 HEAP_LEAST = 16 * 1024
 
 
@@ -103,7 +104,7 @@ def program(kind, ram=2):
     prompts.make(OUT / "prompts.inc")
     library = nugget()
     define = ["-DPS1_TEST"] if kind == "test" else []
-    game = [path for path in build.GAME if path.name not in build.NOT_ON_PS1] + [ROOT / "ports/ps1/game/no_test_mode.c", build.LIBC]
+    game = [path for path in build.GAME if path.name not in build.NOT_ON_PS1 and path not in NOT_ITS_SOUND] + [ROOT / "ports/ps1/game/no_test_mode.c", build.LIBC]
     game += [path for path in build.RUNTIME if path.name not in ("tables.c", "game_data.c")] + (build.TESTS if kind == "test" else [])
     objects = build.compile_all(game, "game", ("-Os", "-DSEGASONIC_VIDEO_PACKED", *OWN_NAMES), out=OUT / kind)
     of_tables = next(path for path in objects if path.name == "src__table.c.o")
@@ -113,6 +114,9 @@ def program(kind, ram=2):
     objects[objects.index(of_tables)] = weak
     objects += build.compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.c", ROOT / "ports/ps1/platform/ball.c",
                                   ROOT / "ports/ps1/platform/buttons.c"], "render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"), out=OUT / kind)
+    objects += build.compile_all([*(ROOT / "ports/ps1/sound").glob("*.c"), ROOT / "build/ps1pack/sound_ps1.c"], "sound",
+                                 ("-O2", "-DSEGASONIC_VIDEO_PACKED", *(["-DPS1_SOUND_LOG"] if kind == "test" else [])), out=OUT / kind,
+                                 includes=[*build.INCLUDES, "build/ps1pack"])
     platform = sorted((ROOT / "ports/ps1/platform").glob("*.cpp")) + sorted((ROOT / "ports/ps1/platform").glob("*.S"))
     objects += build.compile_all(platform, "platform", ("-Os", *define, *flags_of_compiler()), out=OUT / kind, base=CPP, includes=CPP_INCLUDES)
     gcc = build.run([PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-print-libgcc-file-name"]).stdout.strip()

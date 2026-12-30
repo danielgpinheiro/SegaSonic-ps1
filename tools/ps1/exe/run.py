@@ -15,7 +15,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "sound")]
+import compare
 import disc
 import make
 
@@ -134,6 +135,16 @@ def check(name, folder, at, expected=None):
     reference = (ROOT / "build/ps1test/reference" / f"{name}.compact").read_text().splitlines()
     apart = next((frame for frame in range(0, frames, EVERY) if hashes[frame // EVERY] != int(reference[frame].split()[0], 16)), None)
     good = done == 1 and apart is None and frames == wanted and frames > 0
+    events, unheard, spent, longest, *sounds = struct.unpack_from("<1028I", ram, at + 4 * HEAD + 8192 + 32768)
+    if expected == {}:    # (played as it is: the sound program runs from the timer)
+        heard = f"sound {spent * 8 / 33868800 / (frames / 60) * 100:.1f} % of the CPU, {longest * 8 / 2153:.0f} lines at most"
+    else:
+        asked, theirs = compare.expected(name)
+        wrong = next((i for i in range(min(events // 128, len(theirs), 1024)) if sounds[i] != theirs[i]), None)
+        heard = f"{events} of {asked} sound events" + (", the same" if wrong is None else f", apart in {wrong * 128}-{wrong * 128 + 127}")
+        good = good and wrong is None and abs(events - asked) < 128
+    good = good and not unheard
+    heard += f", {unheard} notes missing"
     of = len(lines)
     seen = ""
     if expected == {}:
@@ -146,7 +157,7 @@ def check(name, folder, at, expected=None):
                 f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}{f' (the last in frame {late_at})' if late else ''}, missing {missing}, full {full}")
     return good, (f"{frames} of {wanted} frames, {'the same' if apart is None else f'apart at frame {apart}'}; lines a frame: median {lines[of // 2]}, 95 % "
                   f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {most}, over a field {over}{f' ({slow})' if slow else ''}{seen}; disc {sectors} sectors in "
-                  f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}; free of the stacks {stack} and {fiber}, heap {heap}"
+                  f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}; {heard}; free of the stacks {stack} and {fiber}, heap {heap}"
                   + ("" if good else f"; {said(folder)}"))
 
 
