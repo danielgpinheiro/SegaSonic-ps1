@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Proves the regression tests: each problem of tests/ps1/regress/breaks.py is put back in a copy of the repository, its test has to fail there with its own
 message (a test that itself breaks does not count), and to pass again without the problem.
-  prove_regress.py [REG-018 ...] [--jobs 3] [--tier fast|full] [--keep]
+  prove_regress.py [REG-018 ...] [--jobs 3] [--tier fast|full] [--first 0] [--keep]
 The copies are git worktrees of HEAD with the tests and tools as they are here, in the workspace's work/worktrees/; build/ is cloned (no disk space of its
 own). Nothing here is touched but build/regress/proof.json, the results by number. They are removed at the end (--keep leaves them for the next time)."""
 import argparse
@@ -137,6 +137,7 @@ def main():
     asked.add_argument("numbers", nargs="*")
     asked.add_argument("--jobs", type=int, default=3)
     asked.add_argument("--tier", choices=("fast", "full"), default="fast")
+    asked.add_argument("--first", type=int, default=0, help="the first copy's number, for a second one of these at the same time")
     asked.add_argument("--keep", action="store_true")
     asked = asked.parse_args()
     if asked.tier == "fast":
@@ -152,7 +153,7 @@ def main():
     results = {}
 
     def work(index):
-        base, here = copy(index)
+        base, here = copy(asked.first + index)
         try:
             while True:
                 try:
