@@ -11,6 +11,7 @@
 int render_host_option(int argc, char **argv, int *index);    /* as ps1_host_option */
 bool render_host_wants_picture(void);
 void render_host_start(void);
+void render_host_branch(const char *path);    /* a way of --ps1-branch begins */
 void render_host_end(void);
 
 #endif

@@ -10,6 +10,8 @@
  *    (a bit each 2,048 steps), and which characters always played then (Sonic 1, Ray 2, Mighty 4). --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
  *    --ps1-sets SONGS: nothing drawn, only the sets' changes written in the sound's events (tools/ps1/sound/compare.py). SONGS is
  *    build/ps1pack/songs.txt, for the music to stop as the console's does when the new set lacks its song, or -.
+ *    --ps1-render-census DATA: no picture and no GPU, for --ps1-branch: each way's PATH.N.missing is what the sets lack for it, as
+ *    --ps1-render-missing, PATH.N.uses as --ps1-render-uses, and PATH.N.ev its sound events (tools/ps1/test/wander.py).
  */
 #include "render_host.h"
 
@@ -44,6 +46,7 @@ static uint32_t sprite_bytes[RENDER_SPRITE_SETS];
 static uint32_t set = ~0u, picture, every = 1;
 static struct { long frame; const char *path; } shots[SHOTS];
 static int shot_count;
+static bool census, census_on;    /* --ps1-render-census; within a way */
 
 static const char *missing_path;
 static FILE *hashes;
@@ -293,8 +296,10 @@ static void on_shown(void)
 
 static void on_sprites_due(void)
 {
-	sprites_out();
-	render_sprites_due();
+	if (sprites_out)
+		sprites_out();
+	if (output || census_on)
+		render_sprites_due();
 }
 
 static void on_shown_sets(void)
@@ -307,6 +312,31 @@ static void on_shown_sets(void)
 	}
 }
 
+static void on_census(void)
+{
+	if (!census_on)
+		return;
+	set_load();
+	render_picture((int)picture, console_bitmap_hidden());
+	render_taken();
+	picture ^= 1u;
+}
+
+void render_host_branch(const char *path)
+{
+	static char name[1024], used[1024];
+
+	if (!census)
+		return;
+	census_on = true;
+	snprintf(name, sizeof name, "%s.ev", path);
+	sound_log_open(name);
+	snprintf(name, sizeof name, "%s.missing", path);
+	missing_path = name;
+	snprintf(used, sizeof used, "%s.uses", path);
+	uses_path = used;
+}
+
 int render_host_option(int argc, char **argv, int *index)
 {
 	if (strcmp(argv[*index], "--ps1-render") == 0 && *index + 2 < argc)
@@ -315,6 +345,12 @@ int render_host_option(int argc, char **argv, int *index)
 		if (!(output = fopen(argv[*index + 2], "wb")))
 			return -1;
 		*index += 2;
+		return 1;
+	}
+	if (strcmp(argv[*index], "--ps1-render-census") == 0 && *index + 1 < argc)
+	{
+		data_path = argv[++*index];
+		census = true;
 		return 1;
 	}
 	if (strcmp(argv[*index], "--ps1-sets") == 0)
@@ -381,6 +417,13 @@ void render_host_start(void)
 {
 	if (only_sets)
 		game_hooks.frame_shown = on_shown_sets;
+	if (census)
+	{
+		sprites_out = game_hooks.sprites_due;
+		game_hooks.frame_shown = on_census;
+		game_hooks.sprites_due = on_sprites_due;
+		render_power_on();
+	}
 	if (!output)
 		return;
 	draw_shown = game_hooks.frame_shown;

@@ -233,6 +233,9 @@ static void branch(void)
 			if (!open_input(path))
 				_exit(1);
 			branch_left = input_script_frames();
+#ifdef SEGASONIC_PS1
+			render_host_branch(path);
+#endif
 			snprintf(path, sizeof path, "%s.%" PRIu32 ".rows", branch_path, number);
 			if (!(progress = fopen(path, "wb")))
 				_exit(1);
@@ -267,7 +270,10 @@ void ps1_host_frame_done(void)
 			fwrite(row, sizeof row, 1, progress);
 			if (branch_path)
 			{
-				fflush(progress);
+#ifdef SEGASONIC_PS1
+				render_host_end();
+#endif
+				fflush(NULL);
 				_exit(0);
 			}
 		}
