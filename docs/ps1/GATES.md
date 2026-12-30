@@ -75,7 +75,10 @@ Asked for: what Sonic R and Guitar Hero 3 learned from real drives. Added to wha
 
 Found on the way: when the drive refused the last Pause of a read, one sector too many was read, behind the buffer. No longer.
 The checks take 13 lines a sector, most of them while the program waits: over whole scripts 0 to 6 frames more are over a field (DuckStation, seven
-scripts of 4,000 to 14,000 frames), and none has a late sprite that had none before. Their 3.6 KB come from psyqo's heap, 2 KB now instead of 6 (56 bytes are used).
+scripts of 4,000 to 14,000 frames), and none has a late sprite that had none before. All 105 scripts were played again at the
+console's pace: the state the PC's in each, no sprite missing, the disc's counters 0. The whole game with one player has the same late sprites as before (48 with the release's
+memory, 82 in the test's build, so `make test-disc` counts it as failed), and 92 frames over a field instead of 77.
+The checks' 3.6 KB come from psyqo's heap, 2 KB now instead of 6 (56 bytes are used).
 
 **For you**: only a console shows whether it is right: `HARDWARE.md`, 9 and 11.
 

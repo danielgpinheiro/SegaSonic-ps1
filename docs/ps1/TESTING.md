@@ -22,6 +22,9 @@ wrong bit, or every Nth read's last Pause refused. Each has to be noticed and th
 --cd "S 20" -- SCRIPT` does one of them, `--on duckstation` too. With `"E 1"` nothing can be read and the stop screen has to come.
 Every other run fails when the disc's counters are not 0.
 
+`through_whole_1p` at the console's pace is too long for PCSX-Redux, whose Lua stops after about 65,500 fields (`no memory from the emulator`): play it
+with `--on duckstation`, half a minute.
+
 | Check | What it compares | Reference |
 |---|---|---|
 | `tools/check_scenarios.py` | the arcade version, 98 scripts, 1.5 million frames: state, picture, sound | `tests/reference.txt`, upstream's |
