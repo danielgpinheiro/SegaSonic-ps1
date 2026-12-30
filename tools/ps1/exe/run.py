@@ -6,6 +6,7 @@ references of the home version (make test-home). Usage: run.py [--pictures | --p
 Exit 0 when all are the same."""
 import argparse
 import contextlib
+import os
 import shutil
 import struct
 import subprocess
@@ -55,15 +56,20 @@ end)
 
 
 def watched(command, **given):
-    """runs it; ends it when it stands still: a program that stops leaves the emulator waiting, its messages not written yet"""
+    """runs it; ends it when it stands still: a program that stops leaves the emulator waiting, its messages not written yet. Or when its messages
+    are over 64 MB: a program that crashes in a loop writes one each time (112 GB in 6 minutes, once)"""
     run, before, idle = subprocess.Popen(command, **given), None, 0
-    while run.poll() is None and idle < 300:
+    while run.poll() is None and idle < 300 and os.fstat(given["stdout"].fileno()).st_size < 64 << 20:
         time.sleep(1)
         spent = subprocess.run(["ps", "-o", "time=", "-p", str(run.pid)], capture_output=True, text=True).stdout.strip().split(".")[0]
         idle = idle + 1 if spent == before else 0
         before = spent
     run.terminate()
-    return run.wait()
+    try:
+        return run.wait(20)
+    except subprocess.TimeoutExpired:    # (a crashing program's PCSX-Redux does not hear it)
+        run.kill()
+        return run.wait()
 
 
 def redux(name, image, at, folder, limit, ram):
@@ -270,7 +276,7 @@ def main():
         shutil.rmtree(mine, ignore_errors=True)
         mine.mkdir(parents=True)
         with mastering, patched(folder, names_of["ps1_test_paced"], int(asked.paced)), patched(folder, names_of["ps1_test_pause"], 0xFFFFFFFE if asked.pause is None else asked.pause):
-            image = disc.test(folder, name, asked.pictures or asked.paced)
+            image = disc.test(folder, name, asked.pictures or asked.paced or asked.pause is not None)    # (the pause draws)
         frames = struct.unpack_from("<I", (disc.SCRIPTS / f"{name}.ssi").read_bytes(), 4)[0]
         since = time.time()
         try:
