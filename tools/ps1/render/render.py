@@ -2,6 +2,7 @@
 """Draws the scripts' frames with the PS1's renderer on the host (a model of the GPU) beside the game's own picture, and says how
 far apart they are and what they cost.
   render.py [SCRIPT ...]                   a line a script, then the frames furthest apart
+  render.py --check [SCRIPT ...]           the same, and fails on what may never happen or on a picture further apart than was accepted
   render.py --by-stage [SCRIPT ...]        the same by stage
   render.py --show SCRIPT FRAME [FRAME ...]  PNGs in build/ps1render: the game's picture, the PS1's, where they differ, VRAM
   render.py --also [SCRIPT ...]            adds what the sets lack to tools/ps1/pack/also.txt (then: make ps1-data)
@@ -106,11 +107,29 @@ def also(names):
     print(f"{len(known) - before} more, {len(known)} in all")
 
 
+# never: a sprite or a tile the set lacks, a full table, a command the GPU would take wrong. In % of the screen: what is far apart
+# (docs/ps1/RENDER_DIFFS.md), over the frames of a script; of a field: the GPU's time
+NEVER = "missing tiles_missing full cache_full wrong wide unknown plane_flipped shifted_8bpp clash".split()
+FAR_MEDIAN, FAR_MOST_95, GPU_MOST = 0.5, 3.0, 80.0
+
+
+def faults(rows):
+    found = [f"{name} {int(rows[:, AT[name]].sum())}" for name in NEVER if rows[:, AT[name]].any()]
+    far = np.percentile(rows[:, AT["far"]] * 100 / SCREEN, (50, 95))
+    ticks = rows[:, AT["ticks"]].max() * 100 / FIELD_TICKS
+    if far[0] > FAR_MEDIAN or far[1] > FAR_MOST_95:
+        found.append(f"far {far[0]:.2f} / {far[1]:.2f} %")
+    if ticks > GPU_MOST:
+        found.append(f"GPU {ticks:.0f} %")
+    return found
+
+
 def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("--by-stage", action="store_true")
     asked.add_argument("--show", action="store_true")
     asked.add_argument("--also", action="store_true")
+    asked.add_argument("--check", action="store_true")
     asked.add_argument("--jobs", type=int, default=10)
     asked.add_argument("scripts", nargs="*")
     asked = asked.parse_args()
@@ -120,10 +139,13 @@ def main():
     if asked.also:
         return also(names)
     print("of the screen's pixels: apart (median, 95 %, most), far: by more than 6 steps of 31 over the three colours; GPU: % of a field (median, 95 %, most)")
-    everything, worst = [], []
+    everything, worst, bad = [], [], 0
     with ThreadPoolExecutor(asked.jobs) as pool:
         for name, rows in zip(names, pool.map(play, names)):
             line(name, rows)
+            if asked.check and faults(rows):
+                bad += 1
+                print(f"{name}: WRONG: {', '.join(faults(rows))}")
             everything.append(rows)
             top = rows[np.argsort(-rows[:, AT["far"]].astype(np.int64))[:3]]
             worst += [(int(row[AT["far"]]), name, int(row[0]), int(row[1])) for row in top]
@@ -132,6 +154,9 @@ def main():
         for number in np.unique(rows[:, 1]):
             line(f"stage {number:02X}", rows[rows[:, 1] == number])
     print("furthest apart: " + ", ".join(f"{name} {frame} (stage {number:02X}, {100 * far / SCREEN:.0f} %)" for far, name, frame, number in sorted(worst, reverse=True)[:12]))
+    if asked.check:
+        print(f"{len(names) - bad} of {len(names)} scripts within what was accepted")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":

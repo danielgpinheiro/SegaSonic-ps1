@@ -32,6 +32,9 @@ ps1-data: host
 test-logic: host
 	$(PYTHON) tools/ps1/sim/check_logic.py
 
+test-render: host
+	$(PYTHON) tools/ps1/render/render.py --check
+
 ps1:
 	$(PYTHON) tools/ps1/exe/make.py release
 

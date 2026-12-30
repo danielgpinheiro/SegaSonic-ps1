@@ -505,8 +505,8 @@ static void region_add(uint32_t *count, int x0, int y0, int x1, int y1)
 	if (x0 >= x1)
 		return;
 	/* (the same columns as a part that ends right above) */
-	for (uint32_t i = *count; i-- > 0u && i + 8u > *count;)
-		if (regions[i].y1 == y0 && regions[i].x0 == x0 && regions[i].x1 == x1)
+	for (uint32_t i = *count; i-- > 0u && i + 4u >= *count;)
+		if (regions[i].x0 == x0 && regions[i].x1 == x1 && regions[i].y1 == y0)
 		{
 			regions[i].y1 = (int16_t)y1;
 			return;
@@ -1031,6 +1031,129 @@ static void plane_zoomed(struct plane_draw *draw, bool whole, const struct regio
 	}
 }
 
+/* Parts of planes 2 and 3 as they are cut by windows and by what each line shows. 'x', 'y': the source's at the picture's corner */
+struct span
+{
+	int16_t x0, y0, x1, y1;
+	uint16_t x, y;
+};
+
+#define SPANS_MOST 512
+static struct span spans[SPANS_MOST];
+static uint32_t span_count;
+
+static void span_draw(struct plane_draw *draw, bool whole, int x0, int y0, int x1, int y1, const struct span *of)
+{
+	if (x0 < x1)
+		plane_cells(draw, whole && y1 - y0 == RENDER_HEIGHT, x0, y0, x1, y1, of->x + (uint32_t)x0, of->y + (uint32_t)y0);
+}
+
+/* The same for a few lines inside one row of cells, a few columns wide: a quad a cell, without what plane_cells prepares */
+static void span_side(struct plane_draw *draw, int x0, int y0, int x1, int y1, const struct span *of)
+{
+	const uint32_t base = draw->layer->palette_base, shift = draw->layer->shift + 4u, colours = 0x1FFFu >> shift;
+	const uint32_t sy = of->y + (uint32_t)y0, row = sy >> 4 & 31u;
+	const uint32_t *const pages = &draw->pages[row >> 4 << 1];
+	const int top = (int)(sy & 15u), bottom = top + y1 - y0;
+	uint32_t last_number = ~0u, palette = 0;
+
+	if (x0 >= x1)
+		return;
+	cells_close(draw);
+	for (int x = x0, end; x < x1; x = end)
+	{
+		const uint32_t sx = of->x + (uint32_t)x, column = sx >> 4 & 63u, left = sx & 15u;
+		const uint32_t cell = video_tile_memory_word(pages[column >> 5] | (row & 15u) << 5 | (column & 31u));
+		const uint32_t place = FAST_BLOCKS[cell >> 6 & 127u][cell & 63u];
+		const uint32_t number = (base + (cell >> shift & colours)) & (PALETTES - 1u);
+		const int u = (int)(place & 0xF0u), v = (int)(place >> 8 & 0xF0u);
+		int right;
+
+		end = x + 16 - (int)left;
+		end = end > x1 ? x1 : end;
+		if (place <= TILE_ABSENT)
+		{
+			if (place == TILE_ABSENT)
+				tile_missing(draw->bank << 6 | (cell & 0x1FFFu));
+			continue;
+		}
+		if (number != last_number)
+		{
+			palette = palette_for(draw->layer->slot, number);
+			last_number = number;
+		}
+		right = (int)left + end - x;
+		if (!(cell & 0xC000u) && u + right < 256 && v + bottom < 256 && packet_room(10u))
+		{
+			const uint32_t u0 = (uint32_t)u + left, u1 = (uint32_t)(u + right), v0 = (uint32_t)(v + top) << 8, v1 = (uint32_t)(v + bottom) << 8;
+			const uint32_t above = (uint32_t)y0 << 16, below = (uint32_t)y1 << 16;
+			uint32_t *const to = packet_add(&draw->turned, 9u);
+
+			to[0] = GP0_QUAD | draw->layer->blend;
+			to[1] = (uint32_t)x | above;
+			to[2] = u0 | v0 | palette << 16;
+			to[3] = (uint32_t)end | above;
+			to[4] = u1 | v0 | PAGE_AT(TILE_PAGE_X(place & 15u), TILE_PAGE_Y) << 16;
+			to[5] = (uint32_t)x | below;
+			to[6] = u0 | v1;
+			to[7] = (uint32_t)end | below;
+			to[8] = u1 | v1;
+			continue;
+		}
+		quad_add(&draw->turned, x, y0, end, y1, cell & 0x4000u ? u + 15 - (int)left : u + (int)left, cell & 0x8000u ? v + 15 - top : v + top,
+			cell & 0x4000u ? u + 15 - right : u + right, cell & 0x8000u ? v + 15 - bottom : v + bottom, PAGE_AT(TILE_PAGE_X(place & 15u), TILE_PAGE_Y),
+			palette, draw->layer->blend);
+	}
+}
+
+/* A window whose side moves makes a part of each line. What those of a row of cells have in common is drawn as whole cells, and
+   line by line what is left at its sides */
+static void spans_draw(struct plane_draw *draw, bool whole)
+{
+	for (uint32_t i = 0; i < span_count; i++)
+	{
+		struct span *const first = &spans[i], *member[16];
+		const int row_end = first->y0 + 16 - ((first->y0 + first->y) & 15);
+		int left = first->x0, right = first->x1, y = first->y1;
+		uint32_t members = 1;
+
+		if (left >= right)
+			continue;
+		member[0] = first;
+		for (uint32_t j = i + 1u; y < row_end && j < span_count && spans[j].y0 <= y && members < 16u; j++)
+		{
+			struct span *const one = &spans[j];
+			const int l = one->x0 > left ? one->x0 : left, r = one->x1 < right ? one->x1 : right;
+
+			if (one->y0 != y || one->y1 > row_end || one->x != first->x || one->y != first->y || r - l < 32)
+				continue;
+			left = l;
+			right = r;
+			y = one->y1;
+			member[members++] = one;
+		}
+		if (left > 0)
+			left += -(left + first->x) & 15;
+		if (right < RENDER_WIDTH)
+			right -= (right + first->x) & 15;
+		if (members == 1u || right - left < 16)
+		{
+			span_draw(draw, whole, first->x0, first->y0, first->x1, first->y1, first);
+			continue;
+		}
+		span_draw(draw, false, left, first->y0, right, y, first);
+		for (uint32_t j = 0; j < members; j++)
+		{
+			struct span *const one = member[j];
+
+			span_side(draw, one->x0, one->y0, left, one->y1, one);
+			span_side(draw, right, one->y0, one->x1, one->y1, one);
+			one->x1 = one->x0;
+		}
+	}
+	span_count = 0;
+}
+
 static int signed_bits(uint32_t value, uint32_t bits)
 {
 	const uint32_t sign = 1u << (bits - 1u);
@@ -1109,8 +1232,11 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 					sx += row_scroll ? scroll : 0u;
 					sy = row_select ? y_scroll + select : sy;
 				}
-				plane_cells(&draw, whole && end - y == RENDER_HEIGHT, regions[i].x0, y, regions[i].x1, end, sx + (uint32_t)regions[i].x0, sy);
+				if (span_count == SPANS_MOST)
+					spans_draw(&draw, whole);
+				spans[span_count++] = (struct span){ regions[i].x0, (int16_t)y, regions[i].x1, (int16_t)end, (uint16_t)(sx & 0x3FFu), (uint16_t)((sy - (uint32_t)y) & 0x1FFu) };
 			}
+		spans_draw(&draw, whole);
 	}
 	cells_close(&draw);
 	strand_join(strand, &draw.turned);
