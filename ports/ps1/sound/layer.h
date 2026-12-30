@@ -30,6 +30,10 @@ void sound_set_leaves(uint32_t common_end);
 bool sound_song_lacks(void);
 void sound_songs_start(void);
 
+/* the notes of the music are let go, as their song will not do it any more (the timer held). The program is not told: its events stay
+   those of the PC's */
+void sound_music_ends(void);
+
 /* One batch; the synthesizer's note that waits longest; whether one does */
 void sound_batch(void);
 void sound_strike(void);

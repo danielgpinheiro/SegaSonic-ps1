@@ -867,6 +867,38 @@ static struct
 	uint32_t at;
 } left[SEQUENCE_PLAYERS];
 
+#define FIRST_EFFECT_CHANNEL 0xAu    /* the effects' channels, to 0xE; the music has the others */
+#define LAST_EFFECT_CHANNEL  0xEu
+
+void sound_music_ends(void)
+{
+	for (uint32_t number = 0; number < VOICES; number++)
+	{
+		const uint8_t channel = sound->voices[number].midi_channel;
+
+		if (!sound->voices[number].flags || (channel >= FIRST_EFFECT_CHANNEL && channel <= LAST_EFFECT_CHANNEL))
+			continue;
+		if (number < SAMPLED_VOICES)
+		{
+			if (!sampled[number].stop)
+				sampled[number].stop = ((sampled[number].position >> 11) | (RING_VALUES - 1u)) + 1u;
+			continue;
+		}
+		if (synth[number - SAMPLED_VOICES].waits)
+		{
+			uint32_t to = 0;
+
+			for (uint32_t i = 0; i < queue_count; i++)
+				if (queue[i] != number - SAMPLED_VOICES)
+					queue[to++] = queue[i];
+			queue_count = to;
+			synth[number - SAMPLED_VOICES].waits = false;
+		}
+		synth[number - SAMPLED_VOICES].on = false;
+		synth[number - SAMPLED_VOICES].stage = RELEASE;
+	}
+}
+
 void sound_places(const uint16_t *given)
 {
 	places = given;
@@ -892,7 +924,10 @@ void sound_songs(const uint32_t *given)
 			player->flags = left[number].flags;
 		}
 		else if (!player->flags)
+		{
 			sound_counts.songs_cut++;
+			sound_music_ends();
+		}
 		left[number].song = 0;
 	}
 }

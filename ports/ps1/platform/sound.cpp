@@ -269,7 +269,12 @@ bool ps1::soundLacks() { return s_commonEnd && sound_song_lacks(); }
 uint32_t ps1::soundSet(uint32_t file, uint8_t *room, uint8_t *end) {
     const uint32_t bytes = cdFileSize(file);
     if (!s_commonEnd || !bytes) return 0;
-    /* (the music goes on while it is read) */
+    /* (the music goes on while it is read; but the song before one that the set lacks is over, and that one cannot end its notes yet) */
+    if (file == DISC_SOUND_ALL) {
+        hold();
+        sound_music_ends();
+        goOn();
+    }
     cdRead(file, 0, sectors(bytes), room);
     const uint32_t *const head = reinterpret_cast<const uint32_t *>(room);
     const uint32_t own = head[1], songs = head[2], taken = (songs + 15) & ~15u;

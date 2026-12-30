@@ -11,6 +11,8 @@
  *    EVENTS gets the layer's events as upstream's log has them, OUT.pcm the sound: left and right, 32 bits, 44100 a second.
  *    EVENTS.hash: the events' hash after 128, 256... (as ports/ps1/platform/test_run.cpp has them).
  *    'batches': the program runs by batches, as from the console's timer, and not by the game's time.
+ *    'loads': the same, and the game waits 1.5 s at each set, as it does while the console reads: a line for each, "load SET songs-cut" and
+ *    how loud each quarter of a second of it is.
  */
 #include "../../../ports/ps1/sound/layer.h"
 #include "game/platform.h"
@@ -22,12 +24,15 @@
 #include "spu_model.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static FILE *events, *hashes, *output;
-static uint64_t now;
+static uint64_t now, waited, next_batch, next_strike;
+static double power;    /* of what was heard since level_taken */
+static uint64_t heard;
 static const char *pack;
 
 void sound_log_event(const char *name, const unsigned *values, size_t count)
@@ -101,15 +106,58 @@ static void render(uint64_t until)
 
 		spu_render(samples, here);
 		fwrite(samples, 8, here, output);
+		for (size_t i = 0; i < 2u * here; i++)
+			power += (double)samples[i] * samples[i];
+		heard += 2u * here;
 		made += here;
 	}
 }
 
+static int level_taken(void)
+{
+	const int level = heard ? (int)sqrt(power / (double)heard) : 0;
+
+	power = 0;
+	heard = 0;
+	return level;
+}
+
+#define BATCH ((uint64_t)SOUND_BATCH * SOUND_PASS_PERIOD)
+#define APART ((uint64_t)SOUND_STRIKE_COUNTS * GAME_CLOCK / 4233600u)
+
+static void load_waits(unsigned set, uint32_t cut)
+{
+	const uint64_t from = now;
+
+	level_taken();
+	printf("load %02X %u", set, cut);
+	for (uint32_t quarter = 1; quarter <= 6u; quarter++)
+	{
+		while (now < from + quarter * GAME_CLOCK / 4u)
+		{
+			const bool strikes = sound_strike_waits() && next_strike < next_batch;
+
+			render(now = strikes ? next_strike : next_batch);
+			if (strikes)
+			{
+				sound_strike();
+				next_strike += APART;
+				continue;
+			}
+			sound_batch();
+			next_strike = now + APART;
+			next_batch += BATCH;
+		}
+		printf(" %d", level_taken());
+	}
+	printf("\n");
+	waited += now - from;
+}
+
 int main(int argc, char **argv)
 {
-	const bool batches = argc > 4;
-	const uint64_t batch = (uint64_t)SOUND_BATCH * SOUND_PASS_PERIOD, apart = (uint64_t)SOUND_STRIKE_COUNTS * GAME_CLOCK / 4233600u;
-	uint64_t next_batch = 0, next_strike = 0;
+	const bool batches = argc > 4, loads = batches && !strcmp(argv[4], "loads");
+	const uint64_t batch = BATCH, apart = APART;
 	char line[256];
 
 	if (argc < 4 || !(events = fopen(argv[2], "w")) || !(output = fopen(argv[3], "wb")))
@@ -131,6 +179,7 @@ int main(int argc, char **argv)
 		if (sscanf(line, "%" SCNu64 " %c%n", &at, &what, &used) != 2)
 			return 2;
 		sscanf(line + used, "%x %x %x %x", &a, &b, &c, &d);
+		at += waited;
 		/* what comes before it, a batch and a strike after another */
 		while (now < at)
 		{
@@ -167,7 +216,13 @@ int main(int argc, char **argv)
 			sound->midi_queue_count++;
 		}
 		else if (what == 's')
+		{
+			const uint32_t before = sound_counts.songs_cut;
+
 			set_open(a);
+			if (loads)
+				load_waits(a, sound_counts.songs_cut - before);
+		}
 	}
 	fclose(events);
 	fclose(hashes);

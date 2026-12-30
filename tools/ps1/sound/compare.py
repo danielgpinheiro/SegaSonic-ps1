@@ -31,7 +31,7 @@ def program():
     if not HOST.exists() or HOST.stat().st_mtime < max(path.stat().st_mtime for path in made_of):
         HOST.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(["cc", "-O2", "-Wall", "-Wextra", "-DPS1_SOUND_LOG", *(f"-I{ROOT / folder}" for folder in ("runtime/include", "src/sound", "src", "build/ps1pack")),
-                        *sources, "-o", HOST], check=True)
+                        *sources, "-lm", "-o", HOST], check=True)
 
 
 def wanted(name, folder, wav):
