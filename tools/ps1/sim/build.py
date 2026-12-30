@@ -104,12 +104,12 @@ def linked_logic(flags=("-Os",), name="game"):
     game = [path for path in GAME if path.name not in NOT_ON_PS1] + [ROOT / "ports/ps1/game/no_test_mode.c"]
     objects = compile_all([*game, *sources, *TESTS, LIBC, SIM / "sim_libc.c", SIM / "logic.c", SIM / "stages.c"], f"{name}-linked",
                           (*flags, "-DSIM_LINKED", "-DSIM_HASHES", "-DSEGASONIC_VIDEO_PACKED"))
+    data, resident = blocks.make(objects)
     # (the tables' pointers are the data's; the program's own, without a value, give way)
     of_tables = next(path for path in objects if path.name == "src__table.c.o")
     weak = OUT / f"{name}-linked" / "table-weak.o"
     run([PREFIX + "objcopy", f"--weaken-symbols={blocks.VARIABLES}", of_tables, weak])
     objects[objects.index(of_tables)] = weak
-    data, resident = blocks.make(objects)
     script = OUT / f"{name}-linked" / "game.ld"
     names = {stage: f"{stages[0]:02x}" for stages in [*blocks.BLOCKS, *((scene,) for scene in blocks.SCENES)] for stage in stages}
     codes = {source: f"*{overlays.object_name(source)}" for source in overlays.FILES}
