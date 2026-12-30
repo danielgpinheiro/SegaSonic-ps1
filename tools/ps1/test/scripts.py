@@ -217,9 +217,10 @@ def write_all(out):
     made = scripts()
     for name, (events, frames) in made.items():
         script, actions = text_of(events, frames)
-        (out / f"{name}.txt").write_text(script, encoding="ascii")
-        (out / f"{name}.actions").write_text(actions, encoding="ascii")
-        (out / f"{name}.ssi").write_bytes(binary_of(events, frames))
+        for kind, what in (("txt", script.encode("ascii")), ("actions", actions.encode("ascii")), ("ssi", binary_of(events, frames))):
+            path = out / f"{name}.{kind}"
+            if not path.exists() or path.read_bytes() != what:    # (what is made out of one is made again when it is newer)
+                path.write_bytes(what)
     return {name: frames for name, (_, frames) in made.items()}
 
 

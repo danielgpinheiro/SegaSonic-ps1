@@ -43,6 +43,7 @@ def main():
         run("census", [sys.executable, ROOT / "tools/ps1/census/census.py", "run"])
     if not list((ROOT / "build/soundcensus").glob("*.ev")):
         run("census_sound", [sys.executable, ROOT / "tools/ps1/census/sound.py", "run"])
+    run("scripts", [sys.executable, ROOT / "tools/ps1/test/scripts.py"])    # (the sounds are those heard in them too)
     script("blocks")    # (first: the others read the program's data as it leaves it)
     with ThreadPoolExecutor(3) as pool:
         list(pool.map(script, ("sprites", "sounds")))
