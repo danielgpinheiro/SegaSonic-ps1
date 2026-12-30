@@ -109,7 +109,7 @@ def program(kind, ram=2):
     data, resident = blocks.make(objects)
     build.run([PREFIX + "objcopy", f"--weaken-symbols={blocks.VARIABLES}", of_tables, weak])
     objects[objects.index(of_tables)] = weak
-    objects += build.compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.c"], "render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"), out=OUT / kind)
+    objects += build.compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.c", ROOT / "ports/ps1/platform/ball.c"], "render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"), out=OUT / kind)
     platform = sorted((ROOT / "ports/ps1/platform").glob("*.cpp")) + sorted((ROOT / "ports/ps1/platform").glob("*.S"))
     objects += build.compile_all(platform, "platform", ("-Os", *define, *flags_of_compiler()), out=OUT / kind, base=CPP, includes=CPP_INCLUDES)
     gcc = build.run([PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-print-libgcc-file-name"]).stdout.strip()

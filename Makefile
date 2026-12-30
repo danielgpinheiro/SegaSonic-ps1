@@ -13,7 +13,7 @@ PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: host test-home test-arcade test-host test-logic test-render ps1-data ps1 test-ps1 test-disc test-duck prove
+.PHONY: host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-duck prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
@@ -36,6 +36,13 @@ test-logic: host
 
 test-render: host
 	$(PYTHON) tools/ps1/render/render.py --check
+	$(PYTHON) tools/ps1/render/uninitialised.py
+
+# the cross's ramp, the stick and the mouse's ball
+test-pads:
+	@mkdir -p build
+	cc -std=c11 -Wall -Wextra -O1 -fsanitize=undefined -fno-sanitize-recover ports/ps1/test/ball_test.c ports/ps1/platform/ball.c -o build/ball_test
+	build/ball_test
 
 ps1:
 	$(PYTHON) tools/ps1/exe/make.py release
