@@ -9,6 +9,7 @@
  *    SegaSonic The Hedgehog (arcade, 1993): the game in C.
  */
 #include "game.h"
+#include "game/platform.h"
 
 /* sega_logo_step: what the SEGA logo is doing; the title is built once it is done. */
 enum logo_phase
@@ -68,6 +69,7 @@ static void build_title_scene(void)
 	load_palette_list(tile_bank_1_palette_list);
 	script = title_sky_script;
 	run_layer_script(script);
+	platform_stage_start(PLATFORM_TITLE);
 	script = title_waving_background_script;
 	run_layer_script(script);
 	game->front_layer_scroll_x = 0;

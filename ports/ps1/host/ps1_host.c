@@ -23,6 +23,7 @@ static bool playing;
 static FILE *hashes;
 static long explain_frame = -1;
 static const char *explain_path;
+static const char *graphics_path;
 static void (*draw_shown)(void), (*sprites_out)(void);
 
 #define SPRITES_MOST 2048
@@ -99,8 +100,26 @@ static void on_shown(void)
 		explain();
 }
 
+static void write_graphics(void)
+{
+	FILE *output = fopen(graphics_path, "wb");
+
+	if (!output || fwrite(game_tiles, 1, GAME_TILES_SIZE, output) != GAME_TILES_SIZE
+		|| fwrite(game_sprites, 1, GAME_SPRITES_SIZE, output) != GAME_SPRITES_SIZE)
+	{
+		fprintf(stderr, "%s: cannot be written\n", graphics_path);
+		exit(1);
+	}
+	fclose(output);
+	exit(0);
+}
+
 void ps1_host_start(void)
 {
+	/* (the captions as the home version's window has them: ports/sdl/main.c does this at the same moment) */
+	console_prepare_sprites(game_sprites, GAME_SPRITES_SIZE);
+	if (graphics_path)
+		write_graphics();
 	if (!explain_path)
 		return;
 	draw_shown = game_hooks.frame_shown;
@@ -148,6 +167,8 @@ int ps1_host_option(int argc, char **argv, int *index)
 		if (!(hashes = fopen(value, "w")))
 			return -1;
 	}
+	else if (value && strcmp(option, "--ps1-graphics") == 0)
+		graphics_path = value;
 	else if (value && strcmp(option, "--ps1-explain") == 0 && *index + 2 < argc)
 	{
 		explain_frame = atol(value);

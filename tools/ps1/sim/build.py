@@ -2,6 +2,7 @@
 is compiled again."""
 import os
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -10,11 +11,21 @@ SIM = Path(__file__).resolve().parent
 OUT = ROOT / "build" / "ps1sim"
 PREFIX = "mipsel-none-elf-"
 MIPSIM = ROOT / "build" / "bin" / "mipsim"
-FLAGS = ["-std=gnu11", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-mno-abicalls", "-fno-pic", "-G0", "-ffreestanding",
+FLAGS = ["-std=gnu11", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-mno-abicalls", "-fno-pic", "-G0", "-ffreestanding", "-fbuiltin",
          "-fno-common", "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing", "-fno-stack-protector", "-w",
          "-DSEGASONIC_CONSOLE", "-DSEGASONIC_PS1", '-DSEGASONIC_VERSION="PS1"']
 INCLUDES = ["tools/ps1/audit/include", "tools/ps1/sim", "runtime/include", "runtime/src", "src", "src/sound", "console", "ports/ps1/test"]
 GAME = sorted(path for folder in ("src", "console") for path in (ROOT / folder).rglob("*.c"))
+
+
+def run(command, **more):
+    """A command; when it fails, what it said and the end, without Python's own story."""
+    command = [str(part) for part in command]
+    more.pop("check", None)
+    done = subprocess.run(command, capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"{Path(command[0]).name} ended with {done.returncode}\n{done.stderr[-4000:]}")
+    return done
 
 
 def compile_all(sources, name="game", flags=("-Os",)):
@@ -35,7 +46,7 @@ def compile_all(sources, name="game", flags=("-Os",)):
             if all(os.path.exists(path) and os.stat(path).st_mtime < time for path in wanted):
                 return made
         made.unlink(missing_ok=True)
-        subprocess.run([PREFIX + "gcc", *FLAGS, *flags, *(f"-I{ROOT / path}" for path in INCLUDES), "-MMD", "-MF", needs,
+        run([PREFIX + "gcc", *FLAGS, *flags, *(f"-I{ROOT / path}" for path in INCLUDES), "-MMD", "-MF", needs,
                         "-c", source, "-o", made], check=True)
         return made
 
@@ -45,11 +56,10 @@ def compile_all(sources, name="game", flags=("-Os",)):
     return made
 
 
-def link(objects, target, at=0x80010000, more=()):
-    library = subprocess.run([PREFIX + "gcc", *FLAGS[1:4], "-msoft-float", "-print-libgcc-file-name"], capture_output=True, text=True,
-                             check=True).stdout.strip()
+def link(objects, target, at=0x80010000, more=(), script=SIM / "sim.ld"):
+    library = run([PREFIX + "gcc", *FLAGS[1:4], "-msoft-float", "-print-libgcc-file-name"]).stdout.strip()
     # (the objects, functions and data nothing reaches are left out)
-    subprocess.run([PREFIX + "ld", "-EL", "--gc-sections", "-T", SIM / "sim.ld", f"--defsym=TEXT_AT={at:#x}", "-o", target, *objects,
+    run([PREFIX + "ld", "-EL", "--gc-sections", "-T", script, f"--defsym=TEXT_AT={at:#x}", "-o", target, *objects,
                     library, *more], check=True)
     return target
 
@@ -59,7 +69,7 @@ def start():
     made = OUT / "start.o"
     if not made.exists() or made.stat().st_mtime < (SIM / "start.S").stat().st_mtime:
         OUT.mkdir(parents=True, exist_ok=True)
-        subprocess.run([PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-c", SIM / "start.S", "-o", made], check=True)
+        run([PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-c", SIM / "start.S", "-o", made], check=True)
     return made
 
 
@@ -70,13 +80,37 @@ TESTS = [ROOT / "ports/ps1/test" / name for name in ("input_script.c", "state_co
 
 
 def logic(flags=("-Os",), name="game"):
-    objects = compile_all([*GAME, *RUNTIME, *TESTS, SIM / "sim_libc.c", SIM / "logic.c"], name, flags)
+    objects = compile_all([*GAME, *RUNTIME, *TESTS, SIM / "sim_libc.c", SIM / "logic.c"], name, (*flags, "-DSIM_HASHES"))
     return link([start(), *objects], OUT / f"logic-{name}.elf")
+
+
+def linked_logic(flags=("-Os",), name="game"):
+    """The same on the data as the PS1 has it (tools/ps1/pack/blocks.py): no loader, no assets pack."""
+    sys.path.insert(0, str(ROOT / "tools/ps1/pack"))
+    import blocks
+
+    data = blocks.make()
+    sources = [path for path in RUNTIME if path.name not in ("tables.c", "game_data.c")]
+    objects = compile_all([*GAME, *sources, *TESTS, SIM / "sim_libc.c", SIM / "logic.c", SIM / "stages.c"], f"{name}-linked",
+                          (*flags, "-DSIM_LINKED", "-DSIM_HASHES"))
+    # (the tables' pointers are the data's; the program's own, without a value, give way)
+    of_tables = next(path for path in objects if path.name == "src__table.c.o")
+    weak = OUT / f"{name}-linked" / "table-weak.o"
+    run([PREFIX + "objcopy", f"--weaken-symbols={blocks.VARIABLES}", of_tables, weak])
+    objects[objects.index(of_tables)] = weak
+    script = OUT / f"{name}-linked" / "game.ld"
+    names = {stage: f"{stages[0]:02x}" for stages in [*blocks.BLOCKS, *((scene,) for scene in blocks.SCENES)] for stage in stages}
+    text = (SIM / "game.ld").read_text()
+    text = text.replace("BLOCKS", " ".join(f"LONG(_stage_{names[stage]}) LONG(_stage_{names[stage]}_floors) LONG(_stage_{names[stage]}_end)" for stage in sorted(names)))
+    text = text.replace("STAGES", "".join(
+        f"\t.stage_{one} : {{ _stage_{one} = .; *(.stage_{one}.a.*) _stage_{one}_floors = .; *(.stage_{one}.b.*) . = ALIGN(4); _stage_{one}_end = .; }} :data\n" for one in sorted(set(names.values()))))
+    script.write_text(text)
+    return link([start(), *objects, data], OUT / f"linked-{name}.elf", script=script)
 
 
 def simulator():
     source = SIM / "mipsim.c"
     if not MIPSIM.exists() or MIPSIM.stat().st_mtime < source.stat().st_mtime:
         MIPSIM.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["cc", "-O2", "-Wall", "-o", MIPSIM, source], check=True)
+        run(["cc", "-O3", "-mcpu=native", "-Wall", "-o", MIPSIM, source], check=True)
     return MIPSIM

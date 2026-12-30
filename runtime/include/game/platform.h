@@ -21,6 +21,11 @@ void platform_frame_events(void (*vblank_start)(void), void (*vblank_end)(void))
 /* waits for the next frame: until 'frames_to_wait', which the game counts down at the vertical blank's end, is below 0 */
 void platform_wait_frame(const int8_t *frames_to_wait);
 
+/* a stage is about to be set up: its data are read from here on (a machine that keeps one stage's in memory loads them); or a
+   scene with much data of its own */
+#define PLATFORM_TITLE 18u
+void platform_stage_start(uint32_t stage);
+
 /* a random number of the machine's, at a place of its table */
 uint16_t platform_random(uint32_t place);
 

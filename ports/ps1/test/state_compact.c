@@ -36,6 +36,18 @@ static uint32_t pointer_number(uintptr_t pointer)
 	return at < sizeof game->objects ? (uint32_t)(at / sizeof game->objects[0]) + 2u : 1u;
 }
 
+#ifdef SIM_HASHES    /* (the simulator's programs: the simulator does it, as below) */
+#include "sim.h"
+
+static uint32_t hash_members(uint32_t hash, const compact_member *row, const uint8_t *record)
+{
+	const uint32_t asked[] = { hash, (uint32_t)row, (uint32_t)record, (uint32_t)game->objects,
+		sizeof game->objects / sizeof game->objects[0], sizeof game->objects[0] };
+
+	__asm__ volatile ("" : : "r" (asked) : "memory");
+	return sim_call((uint32_t)asked, 0, 0, SIM_HASH);
+}
+#else
 static uint32_t hash_members(uint32_t hash, const compact_member *row, const uint8_t *record)
 {
 	for (; row->count; row++)
@@ -72,6 +84,7 @@ static uint32_t hash_members(uint32_t hash, const compact_member *row, const uin
 	}
 	return hash;
 }
+#endif
 
 uint32_t state_compact_hash(uint32_t parts[COMPACT_PARTS])
 {

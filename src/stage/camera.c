@@ -9,6 +9,7 @@
  *    SegaSonic The Hedgehog (arcade, 1993): the game in C.
  */
 #include "game.h"
+#include "game/platform.h"
 
 static void set_velocity_along_section(uint16_t speed);
 
@@ -1191,6 +1192,7 @@ void debug_sprite_mover_update(void)
    stage 17 only clears ending_scene_step. */
 void start_stage_view(void)
 {
+	platform_stage_start(game->stage);
 	if (game->stage != 17u)
 	{
 		game->unused_scroll_flag = 1u;

@@ -26,7 +26,7 @@
 #define FILL_MORE    1u
 #define SCRATCHPAD   0x1F800000u
 
-enum { CALL_EXIT = 1, CALL_WRITE, CALL_OPEN, CALL_READ, CALL_SEEK, CALL_CLOSE, CALL_CYCLES, CALL_ARGUMENT, CALL_MEMORY_END, CALL_INSTRUCTIONS };
+enum { CALL_EXIT = 1, CALL_WRITE, CALL_OPEN, CALL_READ, CALL_SEEK, CALL_CLOSE, CALL_CYCLES, CALL_ARGUMENT, CALL_MEMORY_END, CALL_INSTRUCTIONS, CALL_FORBID, CALL_ALLOW, CALL_HASH, CALL_HASH_BYTES };
 
 static uint8_t *ram, scratch[1024];
 static uint32_t ram_size = 2u << 20;
@@ -87,6 +87,9 @@ static void stop(const char *why, uint32_t address)
 	exit(100);
 }
 
+/* what the program may not read or write (a stage's data that is not in memory), but for a part of it */
+static uint32_t forbidden_from = 0xFFFFFFFFu, forbidden_to, allowed_from[2], allowed_to[2];
+
 static uint8_t *memory(uint32_t address, uint32_t bytes, bool *is_ram)
 {
 	const uint32_t physical = address & 0x1FFFFFFFu;
@@ -100,6 +103,9 @@ static uint8_t *memory(uint32_t address, uint32_t bytes, bool *is_ram)
 	}
 	if (physical >= ram_size || physical < 0x1000u || address < 0x80000000u)
 		stop("outside the memory:", address);
+	if (address >= forbidden_from && address < forbidden_to && (address < allowed_from[0] || address >= allowed_to[0])
+		&& (address < allowed_from[1] || address >= allowed_to[1]))
+		stop("data that is not in memory:", address);
 	*is_ram = true;
 	return ram + physical;
 }
@@ -111,6 +117,49 @@ static uint8_t *host_memory(uint32_t address, uint32_t size)
 	if (physical > ram_size || size > ram_size - physical)
 		stop("a call's memory is outside:", address);
 	return ram + physical;
+}
+
+static uint32_t word_at(uint32_t address)
+{
+	uint32_t word;
+
+	memcpy(&word, host_memory(address, 4u), 4);
+	return word;
+}
+
+/* ports/ps1/test/state_compact.c's hash_members, done here: in the simulator it was most of a run. 'rows' and 'record' are
+   the program's addresses; the objects are 'most' of 'each' bytes from 'objects' */
+#define STEP(hash, value) (((hash) ^ (value)) * 0x01000193u)
+
+static uint32_t hash_members(uint32_t hash, uint32_t rows, uint32_t record, const uint32_t objects[3])
+{
+	for (; word_at(rows + 4u); rows += 16u)
+	{
+		const uint32_t from = record + word_at(rows), sizes = word_at(rows + 8u), each = sizes & 0xFFFFu, inside = word_at(rows + 12u);
+		const uint32_t count = word_at(rows + 4u);
+		uint32_t value, number;
+
+		for (number = 0; number < count; number++)
+			switch (sizes >> 16)
+			{
+			case 1u:
+				value = 0;
+				memcpy(&value, host_memory(from + number * each, each), each);
+				hash = STEP(hash, value);
+				break;
+			case 2u:
+				value = word_at(from + number * 4u);
+				hash = STEP(hash, !value ? 0u : value - objects[0] < objects[1] * objects[2] ? (value - objects[0]) / objects[2] + 2u : 1u);
+				break;
+			case 3u:
+				hash = STEP(hash, word_at(from + number * 4u) != 0u);
+				break;
+			default:
+				hash = hash_members(hash, inside, from + number * each, objects);
+				break;
+			}
+	}
+	return hash;
 }
 
 static uint32_t host_call(uint32_t number)
@@ -151,6 +200,29 @@ static uint32_t host_call(uint32_t number)
 			return 0u;
 		snprintf((char *)host_memory(b, c), c, "%s", arguments[a]);
 		return 1u;
+	case CALL_FORBID:
+		forbidden_from = a;
+		forbidden_to = b;
+		return 0u;
+	case CALL_ALLOW:
+		allowed_from[c & 1u] = a;
+		allowed_to[c & 1u] = b;
+		return 0u;
+	case CALL_HASH:    /* a: the hash so far, the rows, the record, the objects', their count and their size */
+		return hash_members(word_at(a), word_at(a + 4u), word_at(a + 8u), (const uint32_t[3]){ word_at(a + 12u), word_at(a + 16u), word_at(a + 20u) });
+	case CALL_HASH_BYTES:
+		{
+			const uint8_t *from = host_memory(a, b);
+			uint64_t hash = 0xCBF29CE484222325u, word;
+
+			for (file = 0; file + 8u <= b; file += 8u)
+			{
+				memcpy(&word, from + file, 8);
+				hash = (hash ^ word) * 0x9E3779B97F4A7C15u;
+				hash ^= hash >> 29;
+			}
+			return (uint32_t)(hash ^ hash >> 32);
+		}
 	case CALL_MEMORY_END:
 		return 0x80000000u + ram_size;
 	default:

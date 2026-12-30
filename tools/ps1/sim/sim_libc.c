@@ -3,6 +3,9 @@
  *
  *    license:BSD-3-Clause
  */
+/* (or the compiler makes the loops of memcpy and memset calls to themselves) */
+#pragma GCC optimize ("no-tree-loop-distribute-patterns")
+
 #include "sim.h"
 
 #include <stdarg.h>
@@ -369,4 +372,17 @@ int snprintf(char *to, size_t size, const char *format, ...)
 long lround(double number)
 {
 	return (long)(number + 0.5);
+}
+
+int fputs(const char *text, FILE *file)
+{
+	fwrite(text, 1, strlen(text), file);
+	return 0;
+}
+
+int fputc(int byte, FILE *file)
+{
+	const uint8_t one = (uint8_t)byte;
+
+	return fwrite(&one, 1, 1, file) == 1u ? one : EOF;
 }

@@ -13,6 +13,7 @@
  */
 #include "game/assets.h"
 #include "game/data.h"
+#include "game/platform.h"
 #include "data_image.h"
 
 #include <stdio.h>
@@ -565,6 +566,11 @@ static const void *make_table(const game_table *table, const uint8_t *data)
 			pointers[i] = link ? records_at(link, table->kind) : NULL;
 		}
 	return pointers;
+}
+
+void platform_stage_start(uint32_t stage)
+{
+	(void)stage;    /* (every stage's data are in memory) */
 }
 
 void game_tables_attach(void)

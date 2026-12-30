@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def rows(path):
     data = Path(path).read_bytes()
-    return list(struct.iter_unpack("<6I", data))
+    return list(struct.iter_unpack("<7I", data))
 
 
 def first_apart(name, made):
@@ -25,6 +25,8 @@ def first_apart(name, made):
 if __name__ == "__main__":
     name = sys.argv[1]
     made = rows(sys.argv[2] if len(sys.argv) > 2 else ROOT / "build/ps1sim" / f"{name}.bin")
+    if not made:
+        sys.exit(f"{name}: no frames")
     apart = first_apart(name, made)
     costs = sorted(row[4] for row in made)
     print(f"{name}: {len(made)} frames, {'the same' if apart is None else f'apart from frame {apart[0]}: ' + ', '.join(apart[1])}; "
