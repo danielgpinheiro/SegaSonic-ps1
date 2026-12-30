@@ -8,7 +8,10 @@
 **Phase 2 done 2026-12-29: Gate 2 passed** (`docs/ps1/ASSETS.md`: formats, checks, sizes by stage). `make ps1-data` makes the data.
 
 **Phase 3 done 2026-12-30: Gate 3 passed** (`docs/ps1/PROGRAM.md`). `make test-ps1`, `make test-duck`.
-Next: phase 4, the renderer, branch `phase-4`.
+
+**Phase 4 done 2026-12-30: Gate 4 passed for the drawing** (`docs/ps1/RENDERER.md`, `docs/ps1/RENDER_DIFFS.md`). `make test-render`. On the
+2 MB console sprites are missing where a set's file is larger than the memory left.
+Next: phase 5, sprite streaming, branch `phase-5`. Open for the user: the mixing by halves (`RENDER_DIFFS.md`).
 
 - Mode (user, 2026-12-29): fully autonomous through the phases; ask only what cannot be decided here. Rule 8 of `PLAN.md`
   still holds: no pushes unless asked.

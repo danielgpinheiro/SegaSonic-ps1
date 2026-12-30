@@ -4,6 +4,7 @@
 #   make test-host   that and the arcade version's 98 scripts (about 5 minutes)
 #   make ps1-data    the PS1's data out of the assets, checked against the originals, with each stage's sizes (build/ps1pack)
 #   make test-logic  the logic compiled for the PS1, on the data as the PS1 has it, in the CPU simulator (about 1.5 minutes)
+#   make test-render the PS1's pictures against the game's, all 45 scripts, on a model of the GPU (about a minute)
 #   make ps1         the PS1's program (build/ps1); make test-ps1 plays the 45 scripts on it in PCSX-Redux (about 12 minutes)
 #   make test-duck   a dozen scripts in DuckStation with the console's BIOS, when no other DuckStation runs
 #   make prove       a one-unit speed change is caught
@@ -11,7 +12,7 @@ PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: host test-home test-arcade test-host test-logic ps1-data ps1 test-ps1 test-duck prove
+.PHONY: host test-home test-arcade test-host test-logic test-render ps1-data ps1 test-ps1 test-duck prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
