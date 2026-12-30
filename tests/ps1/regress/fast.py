@@ -129,7 +129,8 @@ def resident_code_calls_no_stage():
         first, end = known["__room"], known["__room_end"]
         allowed = {known[name] for name in {name for _, name in overlays.ALLOWED} | set(overlays.KINDS.values()) if name in known}
         listed = tool("mipsel-none-elf-objdump", "-d", "--no-show-raw-insn", "-j", ".text", elf(kind))[1]
-        calls = [(line.split(":")[0].strip(), int(found[1], 16)) for line in listed.splitlines() if (found := re.search(r"\tjal\t(?:0x)?([0-9a-f]+)", line))]
+        # (a call at a function's end is a j)
+        calls = [(line.split(":")[0].strip(), int(found[1], 16)) for line in listed.splitlines() if (found := re.search(r"\tj(?:al)?\t(?:0x)?([0-9a-f]+)", line))]
         expect(len(calls) > 3000, f"{kind}: only {len(calls)} calls read")
         bad = [f"{at} calls {to:x}" for at, to in calls if first <= to < end and to not in allowed]
         expect(not bad, f"{kind}: {len(bad)} calls into a stage's room that nobody looked at: {bad[:4]}")

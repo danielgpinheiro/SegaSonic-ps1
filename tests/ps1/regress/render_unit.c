@@ -271,7 +271,16 @@ static int erased(void)
 			strand_join(&strand, &mix.levels[2 * i]);
 			strand_join(&strand, &mix.levels[2 * i + 1]);
 		}
+		/* (and what comes over them: nothing keeps it out) */
+		uint32_t *const over = packet_add(&strand, 3u);
+
+		over[0] = 0x60FF0000u;
+		over[1] = XY(96, 126);
+		over[2] = XY(60, 4);
 		picture_draw();
+		for (int x = 96; x < 156; x++)
+			if ((gpu_vram[127][x] & 0x7FFF) != 0x7C00 && !bad++)
+				printf("picture %d: what is drawn over them later does not show at %d, 127: %04X; ", time, x, gpu_vram[127][x] & 0x7FFFu);
 		if ((gpu_vram[110][105] & 0x7FFF) != 0x001F || (gpu_vram[110][120] & 0x7FFF) != 0x03E0 || (gpu_vram[110][140] & 0x7FFF) != 0x03E0)
 		{
 			bad = 1;
