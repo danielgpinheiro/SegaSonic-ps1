@@ -4,7 +4,7 @@ ends with an error when one is over.
 
 build/ps1pack/disc/: a stage's files one after another, as they are read when it starts, then its sprites in the order the
 tests met them, so that what is drawn together lies together:
-  STAGE_NN.BIN  the stage's block (made by the link: phase 3)
+  STAGE_NN.BIN  the stage's code and block (made by the link: ports/ps1)
   TILES_NN.BIN, SOUND_NN.BIN    as tiles.py and sounds.py made them
   SPR_NN.BIN    "SSPS", the frames, the first one's place in the file, 0, then 16 bytes a frame in the order of their addresses
                 (address | flags << 24, place / 4, packed | 0x8000 raw, x, y, width / 2, height, 2 spare), at a multiple of
@@ -21,6 +21,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import blocks
+import overlays
 import program
 import sprites
 
@@ -38,9 +40,6 @@ TILE_PLAN = 200
 SOUND_ROOM = 508
 SPRITE_ROOM = 700              # of packed sprites in RAM: over it, a stage streams from the disc
 DISC_ROOM = 650 * 1024
-# the C of one stage or scene, which its block can hold (phase 3's link puts it there)
-CODE = {"stage_03": [3], "stage_04": [4], "stage_05": [0], "stage_08": [8], "stage_09": [9], "stage_0a": [10], "stage_10": [16],
-        "stages_0b_0f": [11, 12, 13, 14, 15]}
 
 
 def met(path):
@@ -106,18 +105,13 @@ def sprite_file(frames, keys, data):
 
 
 def sections():
-    """{stage: its block's bytes} of the linked logic, and the C's bytes by file"""
-    import blocks
-    folder = ROOT / "build/ps1sim/game-linked"
+    """{stage: its block's bytes} and {stage: its code's} of the linked logic, and the sections' sizes"""
     listed = subprocess.run([program.build.PREFIX + "objdump", "-h", ROOT / "build/ps1sim/linked-game.elf"], check=True,
                             capture_output=True, text=True).stdout
     sizes = {p[1]: int(p[2], 16) for p in map(str.split, listed.splitlines()) if len(p) > 3 and p[0].isdigit()}
     of_stage = {stage: sizes[f".stage_{stages[0]:02x}"] for stages in blocks.BLOCKS for stage in stages}
     of_stage[SETS - 1] = sizes[f".stage_{SETS - 1:02x}"]
-    code = {}
-    for name in CODE:
-        path = folder / f"src__objects__{name}.c.o"
-        code[name] = int(subprocess.run([program.build.PREFIX + "size", path], check=True, capture_output=True, text=True).stdout.splitlines()[1].split()[0])
+    code = {stage: sizes[f".code_{number}"] for number, stages in enumerate(overlays.FILES.values()) for stage in stages}
     return of_stage, code, sizes
 
 
@@ -146,7 +140,7 @@ def main():
         tiles = struct.unpack_from("<I", tiles_raw, 4)[0] / 8
         sound = (OUT / f"sound_{number:02x}.bin").read_bytes()
         spu = (struct.unpack_from("<I", sound, 4)[0] + disc[0][1]) / 1024
-        own = sum(size for file, size in code.items() if number in CODE[file])
+        own = code.get(number, 0)
         music = sum(song_bytes[song] for song in songs[number])
         ram = (of_stage[number] + own + music) / 1024
         put(f"TILES_{name}.BIN", tiles_raw)

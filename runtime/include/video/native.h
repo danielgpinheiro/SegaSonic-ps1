@@ -19,7 +19,11 @@
 #define VIDEO_PAGE_ROWS      16
 #define VIDEO_PAGE_COLUMNS   32
 #define VIDEO_COLOURS        0x4000
+#ifdef SEGASONIC_VIDEO_PACKED         /* (a machine short of memory: docs/ps1/UPSTREAM_CHANGES.md) */
+#define VIDEO_LIST_ENTRIES   0x0400   /* the two lists of four the game draws in, those from entries 0 and 0x400: 512 each */
+#else
 #define VIDEO_LIST_ENTRIES   0x2000
+#endif
 #define VIDEO_PLANES         4
 #define VIDEO_LAYERS         6        /* the planes 0-3, the text plane, the bitmap plane */
 #define VIDEO_LAYER_TEXT     4
@@ -157,7 +161,11 @@ struct video_mixer
 
 struct video
 {
+#ifdef SEGASONIC_VIDEO_PACKED
+	uint16_t word[VIDEO_PAGES * VIDEO_PAGE_ROWS * VIDEO_PAGE_COLUMNS];    /* the tile memory, a cell a word */
+#else
 	struct video_page page[VIDEO_PAGES];
+#endif
 	uint16_t colour[VIDEO_COLOURS];   /* 555, red in the low bits (bit 15 as written) */
 	union video_list_entry list[VIDEO_LIST_ENTRIES];
 	struct video_settings settings;
@@ -194,6 +202,12 @@ static inline uint16_t video_cell_word(const struct video_cell *cell)
 	return (uint16_t)(cell->tile | (cell->mark << 13) | (cell->flip_x << 14) | (cell->flip_y << 15));
 }
 
+#ifdef SEGASONIC_VIDEO_PACKED
+static inline uint16_t video_tile_memory_word(uint32_t index)
+{
+	return video_state.word[index & 0xFFFFu];
+}
+#else
 static inline const struct video_cell *video_cell_of_word(uint32_t index)
 {
 	index &= 0xFFFFu;
@@ -204,16 +218,30 @@ static inline uint16_t video_tile_memory_word(uint32_t index)
 {
 	return video_cell_word(video_cell_of_word(index));
 }
+#endif
 
 static inline uint8_t video_tile_memory_byte(uint32_t place)
 {
 	return (uint8_t)(video_tile_memory_word(place >> 1) >> (8u * (place & 1u)));
 }
 
+/* an entry of the sprite lists by its number, NULL for one that is not kept (SEGASONIC_VIDEO_PACKED) */
+static inline union video_list_entry *video_list_kept(uint32_t number)
+{
+	number &= 0x1FFFu;
+#ifdef SEGASONIC_VIDEO_PACKED
+	if ((number & 0x1A00u) != 0u)
+		return 0;
+	number = (number & 0x1FFu) | (number >> 1 & 0x200u);
+#endif
+	return &video_state.list[number];
+}
+
 static inline uint16_t video_list_word(uint32_t index)
 {
-	index &= 0xFFFFu;
-	return video_state.list[index >> 3].word[index & 7u];
+	const union video_list_entry *entry = video_list_kept((index & 0xFFFFu) >> 3);
+
+	return entry ? entry->word[index & 7u] : 0u;
 }
 
 #endif

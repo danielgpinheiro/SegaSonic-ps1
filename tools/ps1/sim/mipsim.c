@@ -26,7 +26,7 @@
 #define FILL_MORE    1u
 #define SCRATCHPAD   0x1F800000u
 
-enum { CALL_EXIT = 1, CALL_WRITE, CALL_OPEN, CALL_READ, CALL_SEEK, CALL_CLOSE, CALL_CYCLES, CALL_ARGUMENT, CALL_MEMORY_END, CALL_INSTRUCTIONS, CALL_FORBID, CALL_ALLOW, CALL_HASH, CALL_HASH_BYTES };
+enum { CALL_EXIT = 1, CALL_WRITE, CALL_OPEN, CALL_READ, CALL_SEEK, CALL_CLOSE, CALL_CYCLES, CALL_ARGUMENT, CALL_MEMORY_END, CALL_INSTRUCTIONS, CALL_FORBID, CALL_ALLOW, CALL_HASH, CALL_HASH_BYTES, CALL_HASH_CELLS };
 
 static uint8_t *ram, scratch[1024];
 static uint32_t ram_size = 2u << 20;
@@ -88,7 +88,13 @@ static void stop(const char *why, uint32_t address)
 }
 
 /* what the program may not read or write (a stage's data that is not in memory), but for a part of it */
-static uint32_t forbidden_from = 0xFFFFFFFFu, forbidden_to, allowed_from[2], allowed_to[2];
+static uint32_t forbidden_from = 0xFFFFFFFFu, forbidden_to, allowed_from[3], allowed_to[3];
+
+static bool not_there(uint32_t address)
+{
+	return address >= forbidden_from && address < forbidden_to && (address < allowed_from[0] || address >= allowed_to[0])
+		&& (address < allowed_from[1] || address >= allowed_to[1]) && (address < allowed_from[2] || address >= allowed_to[2]);
+}
 
 static uint8_t *memory(uint32_t address, uint32_t bytes, bool *is_ram)
 {
@@ -103,8 +109,7 @@ static uint8_t *memory(uint32_t address, uint32_t bytes, bool *is_ram)
 	}
 	if (physical >= ram_size || physical < 0x1000u || address < 0x80000000u)
 		stop("outside the memory:", address);
-	if (address >= forbidden_from && address < forbidden_to && (address < allowed_from[0] || address >= allowed_to[0])
-		&& (address < allowed_from[1] || address >= allowed_to[1]))
+	if (not_there(address))
 		stop("data that is not in memory:", address);
 	*is_ram = true;
 	return ram + physical;
@@ -162,6 +167,20 @@ static uint32_t hash_members(uint32_t hash, uint32_t rows, uint32_t record, cons
 	return hash;
 }
 
+static uint32_t hash_bytes(const uint8_t *from, uint32_t size)
+{
+	uint64_t hash = 0xCBF29CE484222325u, word;
+	uint32_t at;
+
+	for (at = 0; at + 8u <= size; at += 8u)
+	{
+		memcpy(&word, from + at, 8);
+		hash = (hash ^ word) * 0x9E3779B97F4A7C15u;
+		hash ^= hash >> 29;
+	}
+	return (uint32_t)(hash ^ hash >> 32);
+}
+
 static uint32_t host_call(uint32_t number)
 {
 	const uint32_t a = reg[4], b = reg[5], c = reg[6];
@@ -205,23 +224,22 @@ static uint32_t host_call(uint32_t number)
 		forbidden_to = b;
 		return 0u;
 	case CALL_ALLOW:
-		allowed_from[c & 1u] = a;
-		allowed_to[c & 1u] = b;
+		allowed_from[c % 3u] = a;
+		allowed_to[c % 3u] = b;
+		memset(cache_tag, 0, sizeof cache_tag);
 		return 0u;
 	case CALL_HASH:    /* a: the hash so far, the rows, the record, the objects', their count and their size */
 		return hash_members(word_at(a), word_at(a + 4u), word_at(a + 8u), (const uint32_t[3]){ word_at(a + 12u), word_at(a + 16u), word_at(a + 20u) });
 	case CALL_HASH_BYTES:
+		return hash_bytes(host_memory(a, b), b);
+	case CALL_HASH_CELLS:    /* the tile memory's cells unpacked (struct video_cell, 8 bytes each), as the words they are of */
 		{
-			const uint8_t *from = host_memory(a, b);
-			uint64_t hash = 0xCBF29CE484222325u, word;
+			static uint16_t words[0x10000];
+			const uint8_t *cell = host_memory(a, sizeof words * 4u);
 
-			for (file = 0; file + 8u <= b; file += 8u)
-			{
-				memcpy(&word, from + file, 8);
-				hash = (hash ^ word) * 0x9E3779B97F4A7C15u;
-				hash ^= hash >> 29;
-			}
-			return (uint32_t)(hash ^ hash >> 32);
+			for (file = 0; file < 0x10000u; file++, cell += 8)
+				words[file] = (uint16_t)(cell[0] | (cell[1] << 8) | (cell[6] << 13) | (cell[4] << 14) | (cell[5] << 15));
+			return hash_bytes((const uint8_t *)words, sizeof words);
 		}
 	case CALL_MEMORY_END:
 		return 0x80000000u + ram_size;
@@ -254,6 +272,8 @@ static void run(void)
 			stop("the limit of instructions", 0);
 		if (cache_tag[physical >> 4 & 0xFFu] != (physical >> 4 | 0x80000000u))
 		{
+			if (not_there(at))
+				stop("code that is not in memory:", at);
 			cache_tag[physical >> 4 & 0xFFu] = physical >> 4 | 0x80000000u;
 			cycles += FILL_FIRST + FILL_MORE * (3u - (physical >> 2 & 3u));
 		}

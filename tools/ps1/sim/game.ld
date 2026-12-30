@@ -4,9 +4,9 @@ ENTRY(_start)
 SECTIONS
 {
 	. = TEXT_AT;
-	.text : { *(.text.start) *(.text .text.*) } :text
+	.text : { *(.text.start) RESIDENT.text *(NOT_STAGES .text NOT_STAGES .text.*) } :text
 	. = ALIGN(16);
-	.rodata : { *(.rodata .rodata.*) stage_blocks = .; BLOCKS } :data
+	.rodata : { RESIDENT.rodata *(NOT_STAGES .rodata NOT_STAGES .rodata.*) stage_blocks = .; BLOCKS } :data
 	.data : { *(.data .data.*) *(.sdata .sdata.*) } :data
 	.common : { *(.common.*) } :data
 	_gp = . + 0x7FF0;

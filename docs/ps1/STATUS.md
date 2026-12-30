@@ -29,6 +29,9 @@ Decisions made here:
 | LZ4 for sprites, each frame alone | best size for its cost of the codecs tried |
 | The home version's reference is upstream's own console build | nothing is approved by hand |
 | The home reference is recorded without the LAN library | a script that opens MULTIPLAYER must not use the network, and the PS1 has none |
+| The video's state is packed (`SEGASONIC_VIDEO_PACKED`) | 176 KB in place of 688; the hash of its contents is the same on all frames of the 45 scripts |
+| A stage's own C is in its block; what another stage may call stays resident (`tools/ps1/pack/overlays.py`) | 40 KB less resident; the simulator stops at an instruction read outside the block, and the lists of what each stage spawns are followed too, for what no script meets |
+| The cabinet's test mode is left out (`ports/ps1/game/no_test_mode.c`) | nothing opens it without the cabinet's switch |
 | OPTIONS keeps the lines a PS1 has no use for (WINDOW, PIXELS, WIDE...) until phase 9 | the scripts go through the menus as they are |
 
 Traps met:

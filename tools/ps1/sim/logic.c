@@ -12,6 +12,7 @@
 #include "game/data.h"
 #include "game/platform.h"
 #include "game/port.h"
+#include "video/layer.h"
 #include "video/native.h"
 #include "input_script.h"
 #include "state_compact.h"
@@ -34,6 +35,34 @@ static void on_controls(void)
 	input_script_frame();
 }
 
+/* the video's state, the same number however it is kept (SEGASONIC_VIDEO_PACKED) */
+static uint32_t video_hash(void)
+{
+	const uint32_t settings = (uint32_t)&video_state.settings;
+	uint32_t parts[4];
+
+	/* (its own time is not in the frame's cycles) */
+#ifdef SEGASONIC_VIDEO_PACKED
+	parts[0] = sim_call((uint32_t)video_state.word, sizeof video_state.word, 0, SIM_HASH_BYTES);
+#else
+	uint32_t entry;
+
+	parts[0] = sim_call((uint32_t)video_state.page, 0, 0, SIM_HASH_CELLS);
+	/* (the packed one keeps the lists from entries 0 and 0x400: only end marks may go in the others) */
+	for (entry = 0x200u; entry < VIDEO_LIST_ENTRIES; entry++)
+		if (!(entry >= 0x400u && entry < 0x600u) && video_state.list[entry].control != 0u && video_state.list[entry].control != VIDEO_SPRITE_END)
+		{
+			printf("list entry %x: %04x, frame %u\n", (unsigned)entry, video_state.list[entry].control, (unsigned)frames_run);
+			exit(4);
+		}
+#endif
+	parts[1] = sim_call((uint32_t)video_state.colour, sizeof video_state.colour, 0, SIM_HASH_BYTES);
+	parts[2] = sim_call((uint32_t)video_list_kept(0u), 0x200u * sizeof video_state.list[0], 0, SIM_HASH_BYTES)
+		^ (31u * sim_call((uint32_t)video_list_kept(0x400u), 0x200u * sizeof video_state.list[0], 0, SIM_HASH_BYTES));
+	parts[3] = sim_call(settings, (uint32_t)(&video_state + 1) - settings, 0, SIM_HASH_BYTES);
+	return ((parts[0] * 31u ^ parts[1]) * 31u ^ parts[2]) * 31u ^ parts[3];
+}
+
 static void on_frame_done(void)
 {
 	uint32_t row[7];
@@ -41,7 +70,7 @@ static void on_frame_done(void)
 	row[4] = sim_call(0, 0, 0, SIM_CYCLES) - cycles_before;
 	row[5] = sim_call(0, 0, 0, SIM_INSTRUCTIONS) - instructions_before;
 	row[0] = state_compact_hash(&row[1]);
-	row[6] = sim_call((uint32_t)&video_state, sizeof video_state, 0, SIM_HASH_BYTES);
+	row[6] = video_hash();
 	fwrite(row, 1, sizeof row, output);
 	if (++frames_run >= frames_wanted && state_file)
 	{

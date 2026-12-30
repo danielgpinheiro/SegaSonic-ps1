@@ -131,6 +131,9 @@ void video_state_set_pages(uint32_t plane, uint32_t half, uint16_t pages)
 
 static void store_cell(uint32_t index, uint16_t word)
 {
+#ifdef SEGASONIC_VIDEO_PACKED
+	video_state.word[index & 0xFFFFu] = word;
+#else
 	struct video_cell *cell;
 
 	index &= 0xFFFFu;
@@ -140,6 +143,7 @@ static void store_cell(uint32_t index, uint16_t word)
 	cell->mark = (uint8_t)((word >> 13) & 1u);
 	cell->flip_x = (uint8_t)((word >> 14) & 1u);
 	cell->flip_y = (uint8_t)(word >> 15);
+#endif
 }
 
 void video_state_put_cell(uint32_t index, uint16_t word)
@@ -308,11 +312,10 @@ void video_state_put_mixer(uint32_t number, uint16_t value)
 
 void video_state_put_list(uint32_t index, uint16_t data, uint16_t mask)
 {
-	uint16_t *word;
+	union video_list_entry *entry = video_list_kept((index & 0xFFFFu) >> 3);
 
-	index &= 0xFFFFu;
-	word = &video_state.list[index >> 3].word[index & 7u];
-	*word = (uint16_t)((*word & ~mask) | (data & mask));
+	if (entry)
+		entry->word[index & 7u] = (uint16_t)((entry->word[index & 7u] & ~mask) | (data & mask));
 }
 
 /* ---- the places: an index of the state is the place's 'at' less 1 ---- */
@@ -321,8 +324,15 @@ static uint32_t cell_of(video_cell_place place) { return (place.at - 1u) & 0xFFF
 static uint32_t text_of(video_text_place place) { return (VIDEO_TEXT_FIRST_WORD + place.at - 1u) & 0xFFFFu; }
 static uint32_t line_of(video_line_place place) { return (place.at - 1u) & 0xFFFFu; }
 static uint32_t colour_of(video_colour_place place) { return (place.at - 1u) & 0x7FFFu; }
-static uint32_t entry_number(video_sprite_place place) { return (place.at - 1u) & (VIDEO_LIST_ENTRIES - 1u); }
-static union video_list_entry *entry_of(video_sprite_place place) { return &video_state.list[entry_number(place)]; }
+static uint32_t entry_number(video_sprite_place place) { return (place.at - 1u) & 0x1FFFu; }
+
+static union video_list_entry *entry_of(video_sprite_place place)
+{
+	static union video_list_entry dropped;    /* (what goes in the lists that are not kept: only their end marks) */
+	union video_list_entry *entry = video_list_kept(entry_number(place));
+
+	return entry ? entry : &dropped;
+}
 
 video_colour_place video_colour_of(uint32_t palette, uint32_t colour)
 {

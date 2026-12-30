@@ -76,6 +76,8 @@ def start():
 # the game with the runtime's part that is not the picture's or the sound's
 RUNTIME = [ROOT / "runtime/src" / name for name in ("game.c", "restart.c", "clock.c", "cabinet.c", "saved.c", "tables.c", "game_data.c",
                                                     "video_layer_native.c")]
+# the cabinet's test mode: nothing opens it on the PS1 (ports/ps1/game/no_test_mode.c is there instead)
+NOT_ON_PS1 = ("test_mode.c", "board_memory_tests.c")
 TESTS = [ROOT / "ports/ps1/test" / name for name in ("input_script.c", "state_compact.c")]
 
 
@@ -88,22 +90,33 @@ def linked_logic(flags=("-Os",), name="game"):
     """The same on the data as the PS1 has it (tools/ps1/pack/blocks.py): no loader, no assets pack."""
     sys.path.insert(0, str(ROOT / "tools/ps1/pack"))
     import blocks
+    import overlays
 
-    data = blocks.make()
     sources = [path for path in RUNTIME if path.name not in ("tables.c", "game_data.c")]
-    objects = compile_all([*GAME, *sources, *TESTS, SIM / "sim_libc.c", SIM / "logic.c", SIM / "stages.c"], f"{name}-linked",
-                          (*flags, "-DSIM_LINKED", "-DSIM_HASHES"))
+    game = [path for path in GAME if path.name not in NOT_ON_PS1] + [ROOT / "ports/ps1/game/no_test_mode.c"]
+    objects = compile_all([*game, *sources, *TESTS, SIM / "sim_libc.c", SIM / "logic.c", SIM / "stages.c"], f"{name}-linked",
+                          (*flags, "-DSIM_LINKED", "-DSIM_HASHES", "-DSEGASONIC_VIDEO_PACKED"))
     # (the tables' pointers are the data's; the program's own, without a value, give way)
     of_tables = next(path for path in objects if path.name == "src__table.c.o")
     weak = OUT / f"{name}-linked" / "table-weak.o"
     run([PREFIX + "objcopy", f"--weaken-symbols={blocks.VARIABLES}", of_tables, weak])
     objects[objects.index(of_tables)] = weak
+    data, resident = blocks.make(objects)
     script = OUT / f"{name}-linked" / "game.ld"
     names = {stage: f"{stages[0]:02x}" for stages in [*blocks.BLOCKS, *((scene,) for scene in blocks.SCENES)] for stage in stages}
-    text = (SIM / "game.ld").read_text()
-    text = text.replace("BLOCKS", " ".join(f"LONG(_stage_{names[stage]}) LONG(_stage_{names[stage]}_floors) LONG(_stage_{names[stage]}_end)" for stage in sorted(names)))
+    codes = {source: f"*{overlays.object_name(source)}" for source in overlays.FILES}
+    code_of = {stage: f"_code_{number}" for number, stages in enumerate(overlays.FILES.values()) for stage in stages}
+    text = (SIM / "game.ld").read_text().replace("NOT_STAGES", f"EXCLUDE_FILE({' '.join(codes.values())})")
+    for kind in (".text", ".rodata"):
+        text = text.replace(f"RESIDENT{kind}", " ".join(f"*{file}({' '.join(mine)})" for file, all_of in sorted(resident.items())
+                                                        if (mine := [name for name in all_of if name.startswith(kind)])))
+    text = text.replace("BLOCKS", " ".join(
+        f"LONG(_stage_{names[stage]}) LONG(_stage_{names[stage]}_floors) LONG(_stage_{names[stage]}_end)"
+        + (f" LONG({code_of[stage]}) LONG({code_of[stage]}_end)" if stage in code_of else " LONG(0) LONG(0)") for stage in sorted(names)))
     text = text.replace("STAGES", "".join(
-        f"\t.stage_{one} : {{ _stage_{one} = .; *(.stage_{one}.a.*) _stage_{one}_floors = .; *(.stage_{one}.b.*) . = ALIGN(4); _stage_{one}_end = .; }} :data\n" for one in sorted(set(names.values()))))
+        f"\t.stage_{one} : {{ _stage_{one} = .; *(.stage_{one}.a.*) _stage_{one}_floors = .; *(.stage_{one}.b.*) . = ALIGN(4); _stage_{one}_end = .; }} :data\n" for one in sorted(set(names.values())))
+        + "".join(f"\t.code_{number} : {{ _code_{number} = .; {of}(.text .text.* .rodata .rodata.*) . = ALIGN(4); _code_{number}_end = .; }} :data\n"
+                  for number, of in enumerate(codes.values())))
     script.write_text(text)
     return link([start(), *objects, data], OUT / f"linked-{name}.elf", script=script)
 

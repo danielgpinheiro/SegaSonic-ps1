@@ -23,7 +23,7 @@ def play(program, ram, name, made, frames):
     made.parent.mkdir(parents=True, exist_ok=True)
     done = subprocess.run([build.MIPSIM, "--ram", str(ram), program, ASSETS, SCRIPTS / f"{name}.ssi", made, *([str(frames)] if frames else [])],
                           capture_output=True, text=True)
-    return done.stderr[:1500] if done.returncode else ""
+    return (done.stderr[:1500] or f"ended with {done.returncode}") if done.returncode else ""
 
 
 def main():

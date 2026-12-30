@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import overlays
 import program
 import usage
 
@@ -70,7 +71,7 @@ def blocks(order, tables):
     return made, staged
 
 
-def write(order, tables, functions, variables):
+def write(order, tables, functions, variables, placed):
     made, staged = blocks(order, tables)
     number = {piece.address: index for index, piece in enumerate(order)}
     common = {piece.address for piece in made[0][1]}
@@ -84,7 +85,9 @@ def write(order, tables, functions, variables):
         words = []
         for at in range(0, len(data), 4):
             if at in piece.functions:
-                words.append(functions[piece.functions[at]])
+                name = functions[piece.functions[at]]
+                here = ending and int(ending[1:], 16)
+                words.append(overlays.STOP if ending and here not in placed.get(name, (here,)) else name)
                 continue
             if at not in piece.pointers:
                 words.append(f"{struct.unpack_from('<I', data, at)[0]:#x}")
@@ -127,26 +130,22 @@ def write(order, tables, functions, variables):
     return made
 
 
-def make():
-    """The object with the data, made again when the loader's program or the assets changed; and the pointers' names."""
-    hashed = hashlib.sha256()
-    for path in (program.ASSETS, *(Path(__file__).resolve().parent.glob("*.py")), Path(__file__).resolve().parent / "tables_ps1.c",
-                 build.ROOT / "src/table.c", build.ROOT / "src/records.c", build.ROOT / "runtime/src/tables.c"):
-        hashed.update(path.read_bytes())
-    stamp, made = OUT / "game_data.stamp", OUT / "game_data.o"
-    if made.exists() and stamp.exists() and stamp.read_text() == hashed.hexdigest():
-        return made
+def make(objects):
+    """The object with the data for the game compiled as 'objects', and which of their sections stay resident ({file: [section]}).
+    Made again when the loader's program, the assets or the functions' places changed. Says why a stage's function stays."""
     order, tables = program.pieces()
     names = symbols(OUT / "tables0.elf")
     first = program.read(OUT / "tables0.bin")
     functions = [names.get(address, "0") if address else "0" for address in first[3]]
-    variables = {name: names[pointer] for name, pointer, _ in first[2]}
-    write(order, tables, functions, variables)
-    build.run([build.PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-G0", "-c", MADE, "-o", made])
-    stamp.write_text(hashed.hexdigest())
-    return made
-
-
-if __name__ == "__main__":
-    print(make())
-    print(build.run([build.PREFIX + "size", OUT / "game_data.o"]).stdout)
+    resident, placed, why = overlays.settle(objects, tables, functions)
+    (OUT / "resident.txt").write_text("\n".join(why) + "\n")
+    hashed = hashlib.sha256(repr(sorted(placed.items())).encode())
+    for path in (program.ASSETS, *sorted(Path(__file__).resolve().parent.glob("*.py")), Path(__file__).resolve().parent / "tables_ps1.c",
+                 build.ROOT / "src/table.c", build.ROOT / "src/records.c", build.ROOT / "runtime/src/tables.c"):
+        hashed.update(path.read_bytes())
+    stamp, made = OUT / "game_data.stamp", OUT / "game_data.o"
+    if not (made.exists() and stamp.exists() and stamp.read_text() == hashed.hexdigest()):
+        write(order, tables, functions, {name: names[pointer] for name, pointer, _ in first[2]}, placed)
+        build.run([build.PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-G0", "-c", MADE, "-o", made])
+        stamp.write_text(hashed.hexdigest())
+    return made, resident
