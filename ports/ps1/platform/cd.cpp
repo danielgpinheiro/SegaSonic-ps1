@@ -56,6 +56,9 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         m_count = count;
         m_to = to;
         m_part = part;
+#ifdef PS1_SLOW_DISC    /* (a test's: run.py --kind test-slow) */
+        slow = true;
+#endif
         m_mode = slow ? 0x20 : 0xA0;    /* whole sectors; double speed */
         m_seeks = 0;
         m_abort = m_ended = m_good = false;

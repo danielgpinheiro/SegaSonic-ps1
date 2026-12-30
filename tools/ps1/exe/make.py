@@ -121,7 +121,7 @@ def program(kind, ram=2):
                                  ("-O2", "-DSEGASONIC_VIDEO_PACKED", *(["-DPS1_SOUND_LOG"] if testing else [])), out=OUT / kind,
                                  includes=[*build.INCLUDES, "build/ps1pack"])
     platform = sorted((ROOT / "ports/ps1/platform").glob("*.cpp")) + sorted((ROOT / "ports/ps1/platform").glob("*.S"))
-    objects += build.compile_all(platform, "platform", ("-Os", *define, *flags_of_compiler()), out=OUT / kind, base=CPP, includes=CPP_INCLUDES)
+    objects += build.compile_all(platform, "platform", ("-Os", *define, *(["-DPS1_SLOW_DISC"] if kind == "test-slow" else []), *flags_of_compiler()), out=OUT / kind, base=CPP, includes=CPP_INCLUDES)
     gcc = build.run([PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-print-libgcc-file-name"]).stdout.strip()
     elf, where = folder / "segasonic.elf", folder / "link.ld"
     sizes = None

@@ -84,7 +84,7 @@ def duckstation(name, image, at, folder, limit, ram, others=None, more=()):
     given = [part for key, value in settings.items() for part in ("-setting", f"{key}={value}")]
     with open(folder / "log.txt", "w") as log:
         code = subprocess.run([DUCK, "-frames", str(limit), "-dumpdir", folder, "-renderer", "Software", "-console", "-log", "Info", *given, *more, image.with_suffix(".cue")],
-                              cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=900).returncode
+                              cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=max(900, limit // 20)).returncode
     found = next(folder.rglob("ram.bin"), None)
     if found and found != folder / "ram.bin":
         found.rename(folder / "ram.bin")

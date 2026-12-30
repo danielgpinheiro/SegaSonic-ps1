@@ -8,6 +8,7 @@ and says what the game did. Usage: play.py [--on redux] [--pad digital|analog|mo
                 is written BUTTON@2, BUTTON@3
   --card FILE  a memory card's image in slot 1, which the game may write to
   --moved FIELD ... --  the card is pulled out, put in again... at these (PCSX-Redux)
+  --unplugged FIELD ... --  the same for the controller (PCSX-Redux)
   --every N  keeps a picture each N fields in build/ps1/run/play (the game's: they stay there)
 A line each second: the stage, the modes, how far it is, and player 1's vitality, place and speed."""
 import argparse
@@ -69,6 +70,7 @@ local seen = io.open('watch.bin', 'wb')
 listener = PCSX.Events.createEventListener('GPU::Vsync', function()
   field = field + 1
   for _, at in ipairs({%s}) do if at == field then PCSX.settings.emulator.Mcd1Inserted = not PCSX.settings.emulator.Mcd1Inserted end end
+  for _, at in ipairs({%s}) do if at == field then PCSX.settings.pads[1].Connected = not PCSX.settings.pads[1].Connected end end
   while events[next_one] and events[next_one][1] <= field do
     local pad = PCSX.SIO0.slots[1].pads[1]
     if events[next_one][3] then pad.setOverride(events[next_one][2]) else pad.clearOverride(events[next_one][2]) end
@@ -98,14 +100,14 @@ end)
 """
 
 
-def redux(folder, image, given, where, frames, every, card, moved):
+def redux(folder, image, given, where, frames, every, card, moved, unplugged):
     """[[(field, 4 bytes)] by address]"""
     (folder / "pcsx.json").write_text(json.dumps({"SPU": {"Mute": True}, "emulator": {"Mcd1Inserted": bool(card), "Mcd2Inserted": False}}))
     if card:
         shutil.copyfile(card, folder / "memcard1.mcd")    # (the portable instance's own)
     events = [(int(at), BITS[button], value != "0") for at, _, button, value in (one.split(":") for one in given)]
     (folder / "run.lua").write_text(LUA % (str(bool(card)).lower(), ", ".join(f"{{{at}, {bit}, {str(down).lower()}}}" for at, bit, down in events),
-                                           ", ".join(str(address & 0x1FFFFF) for address in where), ", ".join(map(str, moved)), every, every or 1, frames))
+                                           ", ".join(str(address & 0x1FFFFF) for address in where), ", ".join(map(str, moved)), ", ".join(map(str, unplugged)), every, every or 1, frames))
     with open(folder / "log.txt", "w") as log:
         code = run.watched([run.REDUX, "-cli", "-testmode", "-interpreter", "-portable", folder, "-bios", run.EMU / "pcsx-redux-16mb/openbios.bin", "-2mb", "-no-webserver",
                             "-iso", image.with_suffix(".cue"), "-run", "-stdout", "-dofile", folder / "run.lua"], cwd=folder, stdin=subprocess.DEVNULL, stdout=log,
@@ -135,6 +137,7 @@ def main():
     asked.add_argument("--card", type=Path)
     asked.add_argument("--pads", type=int, choices=(1, 2, 3), default=1)
     asked.add_argument("--moved", type=int, nargs="*", default=[])
+    asked.add_argument("--unplugged", type=int, nargs="*", default=[])
     asked.add_argument("events", nargs="*")
     asked = asked.parse_args()
     folder = make.OUT / asked.kind
@@ -157,7 +160,7 @@ def main():
     state = struct.unpack_from("<I", (folder / "segasonic.exe").read_bytes(), at)[0]
     where = [state + offset for offset in offsets(mine)]
     if asked.on == "redux":
-        code, watched = redux(mine, folder / "segasonic.bin", given, where, frames, asked.every, asked.card and asked.card.resolve(), asked.moved)
+        code, watched = redux(mine, folder / "segasonic.bin", given, where, frames, asked.every, asked.card and asked.card.resolve(), asked.moved, asked.unplugged)
     for address in where:
         more += ["-watch", f"{address & 0x1FFFFF:x}:4"]
     if asked.on == "duckstation":
@@ -177,6 +180,8 @@ def main():
         print(f"{row[0][0]:6d}  " + "  ".join(f"{name} {value}" for name, value in values.items()))
     ram = next(mine.rglob("ram.bin"), None)
     if ram:
+        kinds, packets, hits = struct.unpack_from("<3I", ram.read_bytes(), next(value for name, value in make.symbols(folder / "segasonic.elf").items() if "g_rumble" in name) & 0x1FFFFF)
+        print(f"vibration: {hits} hits, {packets} packets; ports 1 and 2: " + ", ".join(("no motor", "one motor", "a DualShock's two")[kinds >> 8 * port & 3] for port in (0, 1)))
         spent, longest, lost, latest = struct.unpack_from("<4I", ram.read_bytes(), next(value for name, value in make.symbols(folder / "segasonic.elf").items() if "g_soundTime" in name) & 0x1FFFFF)
         print(f"sound: {longest / 4233.6:.2f} ms the longest work, a batch {latest / 4233.6:.2f} ms late at most (one is due each 4.26), the timer lost {lost} times")
     if asked.on == "duckstation":
