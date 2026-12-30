@@ -67,20 +67,20 @@
 	and	palette, palette, mask
 	addu	palette, palette, colours
 	lhu	palette, 0(palette)
-	srl	some, cell, 14
-	bnez	some, other
 	sltiu	more, place, 2
 	beqz	palette, other
 	nop
 	bnez	more, other
-	sltiu	more, room, 5
+	srl	some, cell, 14
 .if \looks
-	andi	some, place, TILE_WHOLE
-	beqz	some, 3f
+	andi	more, place, TILE_WHOLE
+	beqz	more, 3f
 	nop
 	or	whole, whole, bit
 3:
 .endif
+	bnez	some, 7f
+	sltiu	more, room, 5
 	beqz	more, 4f
 	andi	some, place, 15
 	/* the packet is full, or there is none */
@@ -119,6 +119,18 @@
 	addiu	to, to, 4 * \words
 	b	1b
 	addiu	room, room, -\words
+7:	/* mirrored: noted */
+	lw	some, CELL_TURNED(run)
+	andi	more, x, 0xFFFF
+	sll	palette, palette, 16
+	or	palette, palette, more
+	sll	cell, cell, 16
+	or	cell, cell, place
+	sw	palette, 0(some)
+	sw	cell, 4(some)
+	addiu	some, some, 8
+	b	1b
+	sw	some, CELL_TURNED(run)
 .endm
 
 	.globl	cells_run

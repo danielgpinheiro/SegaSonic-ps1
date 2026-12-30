@@ -24,6 +24,7 @@
 #define CELL_HIDDEN    56
 #define CELL_BIT       60
 #define CELL_WHOLE     64
+#define CELL_TURNED    68
 
 #define CELL_PACKET    15    /* words of a packet: 5 rectangles, or 4 and up to 3 changes of page */
 
@@ -44,9 +45,10 @@ struct cell_run
 	uint32_t size;              /* the fourth word of a rectangle that has one, or 0 */
 	uint32_t hidden, bit;       /* cells an upper plane hides, and this one's bit; 'bit' 0: none are looked at */
 	uint32_t whole;             /* the cells with no hole are added to it */
+	uint32_t *turned;           /* where the next mirrored cell is noted: two words, its palette << 16 | x, the cell << 16 | its place */
 };
 
-/* From 'at' to 'end': 0 at the end, 1 at a cell that is not for it (mirrored, not in the set, a palette not asked for).
+/* From 'at' to 'end': 0 at the end, 1 at a cell that is not for it (not in the set, a palette not asked for).
    There must be room for 6 words a cell */
 uint32_t cells_run(struct cell_run *run, const uint16_t *const *blocks);
 #endif

@@ -809,6 +809,58 @@ static void cell_quad(struct plane_draw *draw, uint32_t cell, uint32_t place, ui
 		cell & 0x8000u ? v + 15 - bottom : v + bottom, PAGE_AT(TILE_PAGE_X(place & 15u), TILE_PAGE_Y), palette, draw->layer->blend);
 }
 
+/* A row's mirrored cells, whole at their sides: as cell_quad has them. (Icy Isle has 350 a frame) */
+#ifdef __mips__
+#define TURNED ((uint32_t *)0x1F800200u)    /* (after FAST_BLOCKS) */
+#else
+static uint32_t turned_cells[2u * 32u];
+#define TURNED turned_cells
+#endif
+
+static void cells_turned(struct plane_draw *draw, int y, int top, int bottom)
+{
+	const uint32_t *from = TURNED, *const to_end = draw->run.turned;
+	const uint32_t command = GP0_QUAD | draw->layer->blend, above = (uint32_t)(y + top) << 16, below = (uint32_t)(y + bottom) << 16;
+
+	for (; from < to_end; from += 2)
+	{
+		const uint32_t palette = from[0] & 0xFFFF0000u, x = from[0] & 0xFFFFu, right = (x + 16u) & 0xFFFFu, cell = from[1] >> 16, place = from[1];
+		const uint32_t across = place & 0xF0u, down = place >> 8 & 0xF0u, page = PAGE_AT(TILE_PAGE_X(place & 15u), TILE_PAGE_Y) << 16;
+		uint32_t u0 = across, u1 = across + 16u, v0 = down + (uint32_t)top, v1 = down + (uint32_t)bottom, *to;
+
+		if (cell & 0x4000u)
+		{
+			u0 = across + 15u;
+			u1 = across - 1u;
+		}
+		if (cell & 0x8000u)
+		{
+			v0 = down + 15u - (uint32_t)top;
+			v1 = down + 15u - (uint32_t)bottom;
+		}
+		/* (one that ends at its page's edge is two) */
+		if (u1 > 255u || v1 > 255u)
+		{
+			quad_add(&draw->turned, (int16_t)x, y + top, (int16_t)x + 16, y + bottom, (int)u0, (int)v0, (int)u1, (int)v1, page >> 16, palette >> 16, draw->layer->blend);
+			continue;
+		}
+		if (!packet_room(10u))
+			return;
+		to = packet_add(&draw->turned, 9u);
+		v0 <<= 8;
+		v1 <<= 8;
+		to[0] = command;
+		to[1] = x | above;
+		to[2] = u0 | v0 | palette;
+		to[3] = right | above;
+		to[4] = u1 | v0 | page;
+		to[5] = x | below;
+		to[6] = u0 | v1;
+		to[7] = right | below;
+		to[8] = u1 | v1;
+	}
+}
+
 /* The cells of the part (x0, y0)-(x1, y1) of the picture, the source's (sx, sy) at its corner. Whole cells may lie over
    the part's edges where those are the picture's. (The loop runs a thousand times a frame: every load of it counts) */
 static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int x1, int y1, uint32_t sx, uint32_t sy)
@@ -846,6 +898,7 @@ static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int
 		run->bit = looks ? 1u : 0u;
 		run->hidden = use.looks ? (uint32_t)cover_over(&use, line) : 0u;
 		run->whole = 0;
+		run->turned = TURNED;
 		if (!run->head)
 			cells_open(draw);
 		while (done < count)
@@ -878,10 +931,10 @@ static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int
 
 					cells_close(draw);
 					palette = palette_for(draw->layer->slot, number);
-					if (alone || (cell & 0xC000u))
+					if (alone)
 						cell_quad(draw, cell, place, palette, (int)run->x, y, x0, x1, top, bottom);
 					cells_open(draw);
-					if (!alone && !(cell & 0xC000u))
+					if (!alone)
 						continue;    /* (it has its palette now) */
 					if (place & TILE_WHOLE)
 						run->whole |= run->bit;
@@ -894,6 +947,11 @@ static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int
 			}
 		}
 		packet_at = run->to;
+		if (run->turned != TURNED)
+		{
+			cells_close(draw);
+			cells_turned(draw, y, top, bottom);
+		}
 		if (use.marks)
 			cover.row[line] |= run->whole;
 	}

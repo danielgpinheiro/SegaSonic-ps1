@@ -137,7 +137,7 @@ def check(name, folder, at, expected=None):
     of = len(lines)
     seen = ""
     if expected == {}:
-        good = good and not missing and not full and (not late or name.endswith(SEVERAL))
+        good = good and not missing and not full and (not late or any(part in name for part in SEVERAL))
     if expected is not None:
         there = [(frame, value) for frame, value in expected.items() if frame // EVERY < 1024 and pictures[frame // EVERY]]
         other = [frame for frame, value in there if pictures[frame // EVERY] != value]

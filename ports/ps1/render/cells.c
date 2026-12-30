@@ -19,10 +19,16 @@ uint32_t cells_run(struct cell_run *run, const uint16_t *const *blocks)
 		if ((run->hidden & run->bit) || place == TILE_EMPTY)
 			continue;
 		palette = run->colours[(cell >> run->shift & run->mask) / 2u];
-		if (place == TILE_ABSENT || (cell & 0xC000u) || !palette)
+		if (place == TILE_ABSENT || !palette)
 			return 1;
 		if (place & TILE_WHOLE)
 			run->whole |= run->bit;
+		if (cell & 0xC000u)
+		{
+			*run->turned++ = palette << 16 | (run->x & 0xFFFFu);
+			*run->turned++ = cell << 16 | place;
+			continue;
+		}
 		if (!run->head || run->room < 5u)
 		{
 			if (run->head)
