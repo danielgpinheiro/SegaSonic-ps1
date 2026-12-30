@@ -1431,16 +1431,23 @@ static void bitmap_rect(struct strand *strand, const struct layer *layer, int x,
 	for (uint32_t u = (uint32_t)x + (bitmap.x_scroll & (in_word - 1u)); w > 0;)
 	{
 		const int here = w < (int)(256u - (u & 255u)) ? w : (int)(256u - (u & 255u));
+		const uint32_t page = PAGE_AT(BITMAP_X + (u >> 8) * (256u / in_word), BITMAP_Y) | (bits8 ? PAGE_8BPP : 0u);
 		uint32_t *to;
 
 		if (!packet_room(6u))
 			return;
-		to = packet_add(strand, 5u);
-		to[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(BITMAP_X + (u >> 8) * (256u / in_word), BITMAP_Y) | (bits8 ? PAGE_8BPP : 0u);
-		to[1] = GP0_RECT | layer->blend;
-		to[2] = XY(x, y);
-		to[3] = (u & 255u) | (BITMAP_Y + (uint32_t)y) << 8 | palette << 16;
-		to[4] = XY(here, h);
+		/* (a rectangle from an odd texel has a wrong first column on a console: the map's part right of its screen) */
+		if (u & 1u)
+			quad_add(strand, x, y, x + here, y + h, (int)(u & 255u), (int)BITMAP_Y + y, (int)(u & 255u) + here, (int)BITMAP_Y + y + h, page, palette, layer->blend);
+		else
+		{
+			to = packet_add(strand, 5u);
+			to[0] = GP0_PAGE | PAGE_KEEP | page;
+			to[1] = GP0_RECT | layer->blend;
+			to[2] = XY(x, y);
+			to[3] = (u & 255u) | (BITMAP_Y + (uint32_t)y) << 8 | palette << 16;
+			to[4] = XY(here, h);
+		}
 		x += here;
 		u += (uint32_t)here;
 		w -= here;
@@ -1856,8 +1863,8 @@ static void draw_sprite(const struct sprite_list *list, const struct sprite *spr
 	uint32_t palette, blend = 0, adds = 0;
 	bool cut = false;
 
-	/* (under the backdrop: not seen) */
-	if (level >= (uint32_t)mix.count || clip->y0 >= clip->y1)
+	/* (under the backdrop, or its window is off the screen: not seen) */
+	if (level >= (uint32_t)mix.count || clip->x0 >= clip->x1 || clip->y0 >= clip->y1)
 		return;
 	frame = sprite_frame_get(sprite->address, sprite->flags, false);
 	if (!frame || !frame->pieces)

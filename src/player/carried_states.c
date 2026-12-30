@@ -514,7 +514,9 @@ static void trapped_struggle(void)
 	struggle_animations = character_table(sonic_trap_struggle_animations, ray_trap_struggle_animations, mighty_trap_struggle_animations);
 	/* the original's bug: entry 4 is past the table's end; it is the next table's first and, for Mighty, none */
 	current_object->animation = struggle_animations[struggle];
-	animate();
+	/* (none for Mighty: the board read its program there; all that animate changes is written again below) */
+	if (current_object->animation != NULL)
+		animate();
 	project_object();
 	if (current_player->escape_progress_int < 4)
 	{

@@ -73,16 +73,16 @@ def redux(name, image, at, folder, limit, ram):
                               cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
 
 
-def duckstation(name, image, at, folder, limit, ram):
+def duckstation(name, image, at, folder, limit, ram, others=None, more=()):
     while any(subprocess.run(["pgrep", "-x", other], capture_output=True).returncode == 0 for other in ("DuckStation", "duckstation-regtest")):
         time.sleep(5)    # (another session's)
     settings = {"Main/EmulationSpeed": 0, "GPU/UseThread": "false", "BIOS/SearchDirectory": EMU.parent / "data/bios", "BIOS/PathNTSCU": "SCPH101.BIN",
-                "BIOS/PatchFastBoot": "true", "BIOS/TTYLogging": "true", "MemoryCards/Card1Type": "None", "MemoryCards/Card2Type": "None"}
+                "BIOS/PatchFastBoot": "true", "BIOS/TTYLogging": "true", "MemoryCards/Card1Type": "None", "MemoryCards/Card2Type": "None", **(others or {})}
     if ram == 8:
         settings["Console/Enable8MBRAM"] = "true"
     given = [part for key, value in settings.items() for part in ("-setting", f"{key}={value}")]
     with open(folder / "log.txt", "w") as log:
-        code = subprocess.run([DUCK, "-frames", str(limit), "-dumpdir", folder, "-renderer", "Software", "-console", "-log", "Info", *given, image.with_suffix(".cue")],
+        code = subprocess.run([DUCK, "-frames", str(limit), "-dumpdir", folder, "-renderer", "Software", "-console", "-log", "Info", *given, *more, image.with_suffix(".cue")],
                               cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=900).returncode
     found = next(folder.rglob("ram.bin"), None)
     if found and found != folder / "ram.bin":

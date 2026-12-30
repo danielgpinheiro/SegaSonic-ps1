@@ -10,6 +10,7 @@
 #include "../test/state_compact.h"
 #include "game/data.h"
 #include "game/port.h"
+#include "game.h"
 #include "video/frame.h"
 #include "video/native.h"
 #include "video/picture.h"
@@ -21,9 +22,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static bool playing;
-static FILE *hashes;
+static FILE *hashes, *progress;
+static uint32_t controls_given, branch_frame, branch_count, branch_left;
+static const char *branch_path;
 static long explain_frame = -1;
 static const char *explain_path;
 static const char *graphics_path;
@@ -173,6 +178,17 @@ int ps1_host_option(int argc, char **argv, int *index)
 		if (!(hashes = fopen(value, "w")))
 			return -1;
 	}
+	else if (value && strcmp(option, "--ps1-progress") == 0)
+	{
+		if (!(progress = fopen(value, "wb")))
+			return -1;
+	}
+	else if (value && strcmp(option, "--ps1-branch") == 0 && *index + 3 < argc)
+	{
+		branch_frame = (uint32_t)atol(value);
+		branch_path = argv[++*index + 1];
+		branch_count = (uint32_t)atol(argv[++*index + 1]);
+	}
 	else if (value && strcmp(option, "--ps1-graphics") == 0)
 		graphics_path = value;
 	else if (value && strcmp(option, "--ps1-explain") == 0 && *index + 2 < argc)
@@ -204,8 +220,33 @@ uint32_t ps1_host_frames(void)
 	return playing ? input_script_frames() : 0u;
 }
 
+/* --ps1-branch: from this frame on so many ways, a process each: PATH.N is what it plays, PATH.N.rows its last frame's progress */
+static void branch(void)
+{
+	fflush(NULL);
+	for (uint32_t number = 0; number < branch_count; number++)
+		if (fork() == 0)
+		{
+			char path[1024];
+
+			snprintf(path, sizeof path, "%s.%" PRIu32, branch_path, number);
+			if (!open_input(path))
+				_exit(1);
+			branch_left = input_script_frames();
+			snprintf(path, sizeof path, "%s.%" PRIu32 ".rows", branch_path, number);
+			if (!(progress = fopen(path, "wb")))
+				_exit(1);
+			return;
+		}
+	while (wait(NULL) > 0)
+		;
+	_exit(0);
+}
+
 bool ps1_host_controls(void)
 {
+	if (branch_path && !branch_left && controls_given++ == branch_frame)
+		branch();
 	if (playing)
 		input_script_frame();
 	return playing;
@@ -215,6 +256,22 @@ void ps1_host_frame_done(void)
 {
 	uint32_t parts[COMPACT_PARTS], hash;
 
+	if (progress)
+	{
+		const struct object *const one = &game->objects[127];
+		const int32_t row[10] = { game->cleared_stages, game->system_mode, game->game_mode, game->scroll_position, one->health, one->x_int, one->y_int,
+			game->players_finished[0], game->goal_unlocked, (int32_t)(uint16_t)game->scroll_end };
+
+		if (!branch_left || --branch_left == 0u)
+		{
+			fwrite(row, sizeof row, 1, progress);
+			if (branch_path)
+			{
+				fflush(progress);
+				_exit(0);
+			}
+		}
+	}
 	if (!hashes)
 		return;
 	hash = state_compact_hash(parts);
@@ -224,6 +281,8 @@ void ps1_host_frame_done(void)
 
 void ps1_host_end(void)
 {
+	if (progress)
+		fclose(progress);
 	if (hashes)
 		fclose(hashes);
 #ifdef SEGASONIC_PS1

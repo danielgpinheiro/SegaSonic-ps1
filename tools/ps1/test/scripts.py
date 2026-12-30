@@ -8,7 +8,8 @@ A script is a list of (frame, what, ...):
   roll PLAYER DX DY     until the next one
   action NAME FRAMES    the console's (up, down, left, right, accept, back, start, jump), or section+ / section-
   stage NUMBER          fades out and starts a stage, as if the one before it were cleared
-  heal BITS             the players' vitality full again (the walks are not good players)
+  heal BITS             meant to fill the players' vitality again, but it writes to the wrong objects (a player n is objects[128 - n]):
+                        the walks end early. Kept as it is, for their references; whole stages are played by through_*
 The same script always comes out the same: the walks are random numbers with the script's name as their seed."""
 import argparse
 import random
@@ -75,6 +76,28 @@ def walk(name, start, frames, players=1, sections=0, heal=True):
     return events
 
 
+THROUGH, THROUGH_STEP = ROOT / "tests/ps1/through", 24
+
+
+def through(path):
+    """(events, frames) of a play of a whole stage found by play_through.py: a line each 24 frames, 'dx,dy,jumps' for each player"""
+    level, players = path.stem.split("-")[0].rsplit("_", 1)    # (after a "-": what else the play is for)
+    players = int(players[0])
+    if level.startswith("stage_"):
+        events, frame = pick(["up"]) + join(players) + entry(int(level[6:], 16)), 2199
+    else:
+        events, frame = pick(LEVELS[level]) + join(players), 1599
+    for line in path.read_text().splitlines():
+        for player, move in enumerate(line.split(), 1):
+            dx, dy, jumps = map(int, move.split(","))
+            events.append((frame, "roll", player, dx, dy))
+            if jumps:
+                events.append((frame, "press", f"button{player}", 6))
+        frame += THROUGH_STEP
+    # (and the start of what comes next)
+    return events + [(frame, "roll", player, 0, 0) for player in range(1, players + 1)], frame + 600
+
+
 def scripts():
     made = {"attract": ([], 16000)}
     made["menus"] = (OPTIONS + [(840 + 40 * n, "action", way, 1) for n, way in enumerate(
@@ -96,6 +119,8 @@ def scripts():
             script = f"stage_{stage:02X}" + ("_sections" if sections else "")
             made[script] = (pick(["up"]) + join(1) + entry(stage)
                             + walk(script, 2200, 6800, 1, sections), 9100)
+    for path in sorted(THROUGH.glob("*.txt")):
+        made[f"through_{path.stem}"] = through(path)
     made["death"] = (pick(["up"]) + join(2) + walk("death", 1600, 12000, 2, 0, False), 14000)
     return made
 
