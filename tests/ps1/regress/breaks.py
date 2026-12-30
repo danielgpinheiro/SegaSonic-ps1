@@ -135,7 +135,9 @@ FULL_BREAKS = {
     50: Break([(GAME, "    if (s_picture) s_picture();\n    ps1::fiberYield();\n", "    if (s_picture) s_picture();\n"), (GAME, "    ps1::cardFrame();\n}", "    ps1::cardFrame();\n    ps1::fiberYield();\n}")], RELEASE),
     51: Break([("ports/ps1/platform/rumble.cpp", "{0x01, 0x44, 0x00, 0x01}", "{0x01, 0x44, 0x00, 0x00}")], RELEASE),
     54: Break([(RENDER, "				if (mirror | over)", "				if (true)")]),
-    56: Break([(RENDER, "		if (u1 > 255u || v1 > 255u)\n		{\n			quad_add(&draw->turned, (int16_t)x", "		if (true)\n		{\n			quad_add(&draw->turned, (int16_t)x")]),
+    # (all of it: the turned copies are not used, and each cell goes the long way)
+    56: Break([(RENDER, "		if (u1 > 255u || v1 > 255u)\n		{\n			quad_add(&draw->turned, (int16_t)x", "		if (true)\n		{\n			quad_add(&draw->turned, (int16_t)x"),
+              ("ports/ps1/render/cells.S", "	bne	more, some, 8f\n", "	b	8f\n")]),
     58: EVERY_ROW,
     59: EVERY_ROW,
     60: Break([("tools/ps1/sim/build.py", "    data, resident = blocks.make(objects, guards)\n    # (the tables' pointers are the data's; the program's own, without a value, give way)\n", ""), ("tools/ps1/sim/build.py", "    objects[objects.index(of_tables)] = weak\n", "    objects[objects.index(of_tables)] = weak\n    data, resident = blocks.make(objects, guards)\n")]),
