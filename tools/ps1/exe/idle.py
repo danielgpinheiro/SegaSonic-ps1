@@ -73,6 +73,7 @@ def main():
     asked.add_argument("--port", type=int, default=8147)
     asked = asked.parse_args()
     folder, mine = make.OUT / asked.kind, run.RUNS / ("idle" if asked.on == "redux" else "idle-duckstation")
+    held = make.hold(folder)    # (until this ends)
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
     (mine / "idle.ssi").write_bytes(scripts.binary_of([], asked.frames + 1000))

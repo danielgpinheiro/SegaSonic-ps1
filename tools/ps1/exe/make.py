@@ -4,6 +4,7 @@
   (build/ps1/test/discs/NAME.bin: the program, the stages' blocks and that script alone).
 The SDK (psyqo, in nugget) is a checkout of our own in build/nugget at the commit below."""
 import argparse
+import fcntl
 import hashlib
 import re
 import struct
@@ -104,10 +105,26 @@ def sections(elf):
     return {part[1]: int(part[2], 16) for part in map(str.split, listed.splitlines()) if len(part) > 3 and part[0].isdigit()}
 
 
+def hold(folder, building=False):
+    """The folder's program is this one's until the file it gives is closed, or this program ends: many may play it at once, or one builds it.
+    A run whose program was built again meanwhile looked at the new one's addresses in the old one's memory, and said things that were not so"""
+    folder.mkdir(parents=True, exist_ok=True)
+    lock = open(folder / "lock", "w")
+    try:
+        fcntl.flock(lock, (fcntl.LOCK_EX if building else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit(f"build/ps1/{folder.name} is {'played by a run' if building else 'being built'}: wait for it to end" + (", or build a kind of its own (run.py --kind test-NAME)" if building else ""))
+    return lock
+
+
 def program(kind, ram=2):
     """segasonic.elf, segasonic.exe and the stages' files in build/ps1/KIND"""
     folder = OUT / (kind if ram == 2 else f"{kind}{ram}")
-    folder.mkdir(parents=True, exist_ok=True)
+    with hold(folder, True):
+        return built(kind, ram, folder)
+
+
+def built(kind, ram, folder):
     disc.header(OUT / "disc_files.h")
     prompts.make(OUT / "prompts.inc")
     art.make(OUT / "art.inc")

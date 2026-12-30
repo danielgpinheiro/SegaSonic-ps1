@@ -274,6 +274,7 @@ def main():
     folder = make.OUT / (asked.kind if asked.ram == 2 else f"{asked.kind}{asked.ram}")
     if not asked.no_build:
         make.program(asked.kind, asked.ram)
+    held = make.hold(folder)    # (until this ends: nobody builds it again meanwhile)
     print(make.said(folder), flush=True)
     names_of = make.symbols(folder / "segasonic.elf")
     at = names_of["ps1_test"]

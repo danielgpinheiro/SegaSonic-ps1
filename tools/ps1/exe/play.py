@@ -142,6 +142,7 @@ def main():
     asked.add_argument("events", nargs="*")
     asked = asked.parse_args()
     folder = make.OUT / asked.kind
+    held = make.hold(folder)    # (until this ends)
     mine = run.RUNS / ("play" if asked.on == "duckstation" else "play-redux" + asked.name)
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
