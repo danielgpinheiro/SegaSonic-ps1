@@ -7,7 +7,7 @@ signed byte, and goes by the square of them: a player is at top speed on the gro
 | Controller | Moves | Jump | Menus | Pause and join |
 |---|---|---|---|---|
 | Digital pad | the cross | X, square | cross, X picks, circle goes back | Start |
-| DualShock, analog on | the left stick or the cross | X, square | the same | Start |
+| DualShock | the left stick or the cross | X, square | the same | Start |
 | PlayStation mouse | the mouse is the ball | left button | push it; left button picks | right button |
 
 - **The cross** starts at 24 counts and reaches 36 after 4 frames (0.07 s): a tap is a smaller step, holding it is a run. A diagonal is as fast
@@ -31,6 +31,9 @@ signed byte, and goes by the square of them: a player is at top speed on the gro
 - **OPTIONS > VIBRATION** (on at first): a DualShock shakes when its player loses vitality, longer and stronger the more it was. The board has
   nothing of the kind: `rumble.cpp` only reads the game's state, and a test plays without it. A pad right in port 1 or 2, not in a multitap. The
   first analog pads with one motor get the way they know. Not felt on a real pad yet.
+- **A DualShock's stick is turned on by the program** (`rumble.cpp`, command 44h with the motors' settings): the pad is digital when it gets
+  power, and again when nobody read it for some seconds. Its ANALOG button still works, and what the player chose stays: such a pad says 00h for
+  5Ah (psx-spx; DuckStation leaves that out for a game it does not know, so it was not seen working). Pads in a multitap need the button.
 - **A controller that is pulled out** leaves its player standing; put in again it goes on, as on a PC (`play.py --unplugged`).
 - Kept on the memory card (`docs/ps1/CARD.md`).
 

@@ -2,7 +2,7 @@
 """Plays the release program in DuckStation (no window, no sound, the SCPH-101's BIOS), or with --on redux in PCSX-Redux (digital pad only), with a scripted controller, through ports/ps1/platform/pads.cpp,
 and says what the game did. Usage: play.py [--on redux] [--pad digital|analog|mouse] [--every N] [--frames N] [--card FILE] FRAME:BUTTON[:FRAMES[:VALUE]] ...
   a frame is a field from the power on; the menu is there from about 1500 on
-  BUTTON  digital: Up Down Left Right Cross Circle Square Start ...; analog also LLeft LRight LUp LDown with a VALUE from 0 to 1;
+  BUTTON  digital: Up Down Left Right Cross Circle Square Start ...; analog also LLeft LRight LUp LDown with a VALUE from 0 to 1 (of 127), Analog;
           mouse: Left Right (its buttons), Pointer (sideways) with a VALUE from 0 to 1, given again in each of the FRAMES
   --pads N      so many digital pads, the second in port 2, or with 3 all in a multitap in port 1 (DuckStation); a button of the second or third one
                 is written BUTTON@2, BUTTON@3
@@ -147,7 +147,7 @@ def main():
     mine.mkdir(parents=True)
     given = inputs(asked.events, asked.pad, asked.pads)
     frames = asked.frames or max([int(one.split(":")[0]) for one in given], default=1500) + 300
-    settings = {"Pad1/Type": KINDS[asked.pad], "Pad1/ForceAnalogOnReset": "true", "Pad1/AnalogDeadzone": "0"}
+    settings = {"Pad1/Type": KINDS[asked.pad], "Pad1/ForceAnalogOnReset": "false", "Pad1/AnalogDeadzone": "0", "Pad1/AnalogSensitivity": "1"}
     if asked.pads == 2:
         settings["Pad2/Type"] = "DigitalController"
     if asked.pads == 3:

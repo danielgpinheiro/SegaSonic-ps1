@@ -1,5 +1,5 @@
 /*
- *    rumble.hh: the DualShock's motors (OPTIONS > VIBRATION)
+ *    rumble.hh: the DualShock's motors (OPTIONS > VIBRATION), and its stick turned on
  *
  *    license:BSD-3-Clause
  *    The board has none: it is this port's own, and only looks at the game's state. A pad in each of the two ports; not the ones in a multitap.

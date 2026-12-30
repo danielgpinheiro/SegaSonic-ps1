@@ -59,9 +59,10 @@ The code and the state are over the plan's first budgets, and the reserve is use
 | the last note goes on in a load | a song that the next set lacks was cut, its notes never let go | they are let go; checked over 184 loads |
 | lines on sprites in cutscenes | a scaled sprite could show the column or row beside it in VRAM | it cannot; counted on every frame of the 105 scripts: 0 |
 | the buttons a little late | the pads were read right after the logic had run, a field too soon; and the cross took 0.2 s to its top speed | a field less from press to picture; 0.07 s |
+| (found on the way) the stick needed the ANALOG button, and could go off again after a long load | the program never turned it on; a DualShock that is not read for some seconds goes back to digital | the program turns it on, and on again |
 | TRACKBALL's numbers for a DualShock | they were the PC's | dead zone 30 %, all the speed a little before the edge, speed in proportion to the lean (`CONTROLS.md`) |
 
-**For you**: does it feel right now, with the cross and with the stick (the pad's ANALOG light on)?
+**For you**: does it feel right now, with the cross and with the stick? The ANALOG light goes on by itself; pressing the button turns the stick off, and that stays.
 
 ## Gate 6: a real game from the disc
 
