@@ -9,7 +9,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from lib import (ASSETS, BIN, HERE, OUT, PACK, PS1, ROOT, SCRIPTS, SIMULATOR, Failed, Skipped, code, elf, expect, home, logic, names, need, none_of, once, python, reg, rows, tool,
+from lib import (ASSETS, BIN, HERE, OUT, PACK, PS1, ROOT, SCRIPTS, SIMULATOR, Failed, Open, Skipped, code, elf, expect, home, logic, names, need, none_of, once, python, reg, rows, tool,
                  unit_right)
 
 KINDS = ("release", "test")
@@ -421,6 +421,54 @@ int main() {{
     tool("c++", "-std=c++20", "-w", source, "-o", OUT / "target")
     code_, said = tool(OUT / "target", good=False)
     expect(code_ == 0, said)
+
+
+@reg(45, "the sound's timer is taken for stopped, and started again while it runs")
+def the_timer_is_let_alone():
+    """soundWatch() with made up times: two looks in one field (after a long frame), one just after a set changed, and a timer that does stand still"""
+    found = re.search(r"^void ps1::soundWatch\(\) \{\n.*?^\}$", text("ports/ps1/platform/sound.cpp"), re.M | re.S)
+    expect(found, "sound.cpp has no soundWatch() any more: look at this test")
+    OUT.mkdir(parents=True, exist_ok=True)
+    source = OUT / "watch.cpp"
+    source.write_text(f"""#include <cstdint>
+#include <cstdio>
+struct {{ uint32_t value; }} COUNTERS[3];
+struct {{ uint32_t batches; }} sound_counts;
+uint16_t s_looked;
+bool s_timed = true, s_paused = false;
+namespace ps1 {{ struct {{ uint32_t lost; }} g_soundTime; void soundWatch(); }}
+void goOn() {{ s_looked = static_cast<uint16_t>(COUNTERS[1].value); }}
+{found[0]}
+static uint32_t look(uint32_t line, uint32_t batches) {{
+    COUNTERS[1].value = line & 0xFFFF;
+    sound_counts.batches = batches;
+    ps1::soundWatch();
+    return ps1::g_soundTime.lost;
+}}
+int main() {{
+    look(1000, 10);
+    if (look(1263, 14)) return printf("started again in a field with four batches; "), 1;
+    if (look(1293, 14)) return printf("started again 30 lines after the last look, with no batch due yet; "), 1;
+    look(1526, 18);
+    COUNTERS[1].value = 1770;
+    goOn();
+    if (look(1789, 18)) return printf("started again 19 lines after a set changed; "), 1;
+    look(2052, 22);
+    if (look(2315, 22) != 1) return printf("a timer that stands still for a field is not started again; "), 1;
+    if (look(65500, 30) != 1 || look(65500 + 263, 34) != 1) return printf("started again where the line's counter goes round; "), 1;
+}}
+""")
+    tool("c++", "-std=c++20", "-w", source, "-o", OUT / "watch")
+    code_, said = tool(OUT / "watch", good=False)
+    expect(code_ == 0, said)
+
+
+@reg(76, "the first build in a fresh clone fails now and then: several threads compile one library")
+def one_thread_compiles():
+    _, said = python("tests/ps1/regress/encoder_threads.py")
+    expect(said.isdigit(), said[-300:])
+    if int(said) > 1:
+        raise Open(f"{said} threads of six compile adpcm_encode.dylib, some at the same time: another make ps1-data gets past it")
 
 
 @reg(47, "SOUND TEST is silent for some songs")

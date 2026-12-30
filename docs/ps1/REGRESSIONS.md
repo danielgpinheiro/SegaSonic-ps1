@@ -24,9 +24,9 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | Sound | 7 | 6 | 0 | 1 | 0 |
 | Pads, stick, mouse, vibration | 4 | 4 | 0 | 0 | 0 |
 | Speed | 6 | 5 | 0 | 1 | 0 |
-| Building it | 4 | 3 | 1 | 0 | 0 |
+| Building it | 5 | 3 | 1 | 1 | 0 |
 | The tests themselves | 11 | 8 | 2 | 1 | 0 |
-| **All** | **75** | **63** | **6** | **5** | **1** |
+| **All** | **76** | **63** | **6** | **6** | **1** |
 
 ## Disc reading and the disc's image
 
@@ -136,6 +136,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | REG-061 | The same source gives another disc in another folder, with the user's folder names in it | `__FILE__` in the SDK's asserts | `3b051a9` `tools/ps1/exe/make.py` | CC 12:08 | build | fixed | high | fast: `no_folder_names_in_the_program`, proven |
 | REG-062 | The Mac's menu picture changed | the PS1's version text was given to the Mac's program too | `501ecb4` `CMakeLists.txt` | CC 05:41 | Mac | fixed | high | fast: `the_menus_picture`, proven |
 | REG-063 | The guide named the wrong ROM set, and an install line failed | written from memory | `8e5f312`, `0a0c47e` `docs/ps1/BUILD.md` | CC 17:37-17:39 | docs | fixed | high | fast: `the_guides_rom_set`, proven |
+| REG-076 | The first build in a fresh clone fails now and then (`adpcm_encode.dylib`, the linker) | six threads find the encoder's library missing and each compiles it, into one file | none; the same command again gets past it | the test of REG-060, 2026-12-30: once in 4 clones, and 7 of 60 compiles made at once | build | open | high | - |
 
 ## The tests themselves
 

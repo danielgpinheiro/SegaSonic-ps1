@@ -83,6 +83,7 @@ BREAKS = {
     # sound
     43: Break([("ports/ps1/sound/layer.c", "			sound_counts.songs_cut++;\n			sound_music_ends();", "			sound_counts.songs_cut++;")]),
     44: Break([("ports/ps1/platform/sound.cpp", "static_cast<uint16_t>(when + 1) < 2 ? 1 : when", "when")]),
+    45: Break([(SOUND, "    if (static_cast<uint16_t>(line - s_looked) < 100) return;\n", "")]),
     47: Break([(PACK + "sounds.py", "for song in range(PLAYLISTS)}", "for song in range(2)}")], pack("sounds")),
     48: Break([(PACK + "sounds.py", 'sorted((ROOT / "build/ps1test/scripts").glob("*.ssi"))', "()")], pack("sounds")),
     49: Break([("ports/ps1/sound/layer.c", "{ 0xFF, 0x01, 1, 0, 0x7F, 0xFF, 0x2F }", "{ 0xFF, 0x2F, 0, 0, 0, 0, 0 }")]),
@@ -113,7 +114,6 @@ BREAKS = {
 RELEASE = ((PY, "tools/ps1/exe/make.py", "release"),)
 SLOWLY = Break([(GPU, "constexpr uint32_t kReadBlocks = 4;", "constexpr uint32_t kReadBlocks = 1;")])
 EVERY_ROW = Break([(RENDER, "		if (!(text_rows >> y & 1u))\n			continue;", "		text_rows = ~0u;")])
-WATCHED = Break([(SOUND, "    if (static_cast<uint16_t>(line - s_looked) < 100) return;\n", "")])
 
 FULL_BREAKS = {
     1: Break([(GPU, "void ps1::gpuStart() {\n    interruptsOff();", "void ps1::gpuStart() {\n    (void)interruptsOff;")], RELEASE),
@@ -130,7 +130,6 @@ FULL_BREAKS = {
     # (single speed)
     41: Break([(CD, "m_mode = slow ? 0x20 : 0xA0;", "m_mode = 0x20;")]),
     42: SLOWLY,
-    45: WATCHED,
     # (psyqo's own fault, oftener: an interrupt of the timer that does not come, twice a minute)
     46: Break([(SOUND, "    static uint32_t before;\n", "    static uint32_t before, looks;\n    if (s_timed && !s_paused && ++looks % 1800 == 0) target(static_cast<uint16_t>(now() - 100));\n")], RELEASE),
     50: Break([(GAME, "    if (s_picture) s_picture();\n    ps1::fiberYield();\n", "    if (s_picture) s_picture();\n"), (GAME, "    ps1::cardFrame();\n}", "    ps1::cardFrame();\n    ps1::fiberYield();\n}")], RELEASE),
