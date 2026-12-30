@@ -27,7 +27,7 @@ The main job is **memory and sprite streaming**, not game logic.
 |---|---|
 | Port source, pinned at `b11d694`, with submodules | https://github.com/cheviman/segasonic-port |
 | Related decompilation | https://github.com/cheviman/segasonic-decomp |
-| My own ROM set: MAME `sonic`, Japan rev. C, `sonic.zip` | **missing on this Mac**; goes in `rom/` (ignored by git), never committed |
+| My own ROM set: MAME `sonic`, Japan rev. C, `sonic.zip` | in `rom/` with its 18 files beside it (ignored by git), all verified; never committed |
 | My previous PS1 ports (platform layer) | `ports/SonicRush-ps1/ps1` first, then the others in `ports/` of the PS1 workspace |
 | My PS1 docs | the workspace root (`AGENTS.md`, `docs/`) |
 | PS1 port repo | `ports/SegaSonic-ps1` |

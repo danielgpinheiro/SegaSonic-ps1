@@ -205,7 +205,7 @@ if(SONIC_DECOMPILED)
 	endfunction()
 
 	sonic_game_library(sonic_game)
-	set(SONIC_HEADLESS ports/headless/main.c ports/headless/script.c ports/headless/state/state_notes.c
+	set(SONIC_HEADLESS ports/headless/main.c ports/headless/script.c ports/headless/ps1_census.c ports/headless/state/state_notes.c
 		ports/headless/state/state_places.c ports/headless/state/state_table.c)
 	add_executable(sonic_game_headless ${SONIC_HEADLESS})
 	target_link_libraries(sonic_game_headless PRIVATE sonic_game sonic_data)

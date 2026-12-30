@@ -65,15 +65,37 @@ typedef struct
 static made_place *made_from;
 static size_t made_from_count, made_from_most, made_lists[MADE_LISTS];
 
-static void *take_memory(size_t count, size_t size)
-{
-	void *taken = calloc(count ? count : 1u, size);
+/* PS1 port: the tables' memory comes from large blocks, with one more than asked for each table, so that:
+   - the end of one table is never the start of the next, for records_place would name the wrong one;
+   - on macOS their addresses are not just above 0x100000000, as small ones are, where two numbers of the game's state
+     side by side (the second a 1) read as one of them (ports/headless/state/state_notes.c). Never given back */
+#define MEMORY_BLOCK 0x400000u
 
+static void *checked(void *taken)
+{
 	if (!taken)
 	{
 		fprintf(stderr, "No memory for the game's data\n");
 		exit(3);
 	}
+	return taken;
+}
+
+static void *take_memory(size_t count, size_t size)
+{
+	static uint8_t *block;
+	static size_t left;
+	const size_t bytes = ((count + 1u) * size + 15u) & ~(size_t)15u;
+	void *taken;
+
+	if (bytes > left)
+	{
+		left = bytes > MEMORY_BLOCK ? bytes : MEMORY_BLOCK;
+		block = (uint8_t *)checked(calloc(left, 1u));
+	}
+	taken = block;
+	block += bytes;
+	left -= bytes;
 	return taken;
 }
 
@@ -453,7 +475,7 @@ static const made_records *records_with(const void *pointer)
 	if (sorted_count != made_count)
 	{
 		free(sorted);
-		sorted = (const made_records **)take_memory(made_count, sizeof *sorted);
+		sorted = (const made_records **)checked(calloc(made_count + 1u, sizeof *sorted));
 		for (sorted_count = 0; sorted_count < made_count; sorted_count++)
 			sorted[sorted_count] = &made[sorted_count];
 		qsort(sorted, made_count, sizeof *sorted, by_address);
@@ -557,11 +579,11 @@ void game_tables_attach(void)
 	attached = 1;
 	attaching = true;
 	links = data_image_links(&held_link_count);
-	held_links = (data_link *)take_memory(held_link_count, sizeof *held_links);
+	held_links = (data_link *)checked(calloc(held_link_count + 1u, sizeof *held_links));
 	memcpy(held_links, links, held_link_count * sizeof *held_links);
 	qsort(held_links, held_link_count, sizeof *held_links, by_place);
 	functions = data_image_functions(&held_function_count);
-	held_functions = (data_link *)take_memory(held_function_count, sizeof *held_functions);
+	held_functions = (data_link *)checked(calloc(held_function_count + 1u, sizeof *held_functions));
 	for (index = 0; index < held_function_count; index++)
 		held_functions[index] = (data_link){ functions[index].place, function_number(functions[index].name) };
 	qsort(held_functions, held_function_count, sizeof *held_functions, by_place);

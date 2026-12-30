@@ -8,11 +8,20 @@
 #include "game/records.h"
 #include "records.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 /* the records the scripts make up (made) and set the state to point at */
-static uint64_t made_up[0x10010 / 8];
-static uint8_t *const made_bytes = (uint8_t *)made_up;
+/* (PS1 port: in a large block of its own, which macOS puts far from where numbers of the state read as addresses) */
+static uint8_t *made_up(void)
+{
+	static uint8_t *block;
+
+	if (!block && !(block = (uint8_t *)calloc(1u, 0x400000u)))
+		abort();
+	return block;
+}
+#define made_bytes (made_up())
 
 const state_function *state_function_of(uint64_t value)
 {

@@ -22,6 +22,8 @@
  *    picture's rows on N threads beside this one, as the ports do: the frames are the same, which the checks show.
  *    --sound-wav writes the run's sound. The console game's headless has its own options too (console_run.h).
  */
+#include "game.h"
+#include "ps1_census.h"
 #include "script.h"
 #include "state/state_notes.h"
 #include "state/state_places.h"
@@ -302,6 +304,7 @@ int main(int argc, char **argv)
 	const char *state_hashes_path = NULL;
 	const char *sprite_census_path = NULL;
 	const char *tile_census_path = NULL;
+	const char *ps1_census_path = NULL;
 	const char *assets_path = NULL;
 	const char *extract_source = NULL;
 	char beside[1024];
@@ -355,6 +358,8 @@ int main(int argc, char **argv)
 		}
 		else if (strcmp(argv[index], "--sprite-census") == 0 && index + 1 < argc)
 			sprite_census_path = argv[++index];
+		else if (strcmp(argv[index], "--ps1-census") == 0 && index + 1 < argc)
+			ps1_census_path = argv[++index];
 		else if (strcmp(argv[index], "--tile-census") == 0 && index + 1 < argc)
 			tile_census_path = argv[++index];
 		else if (strcmp(argv[index], "--wide") == 0)
@@ -468,6 +473,15 @@ int main(int argc, char **argv)
 	game_hooks.controls_update = on_controls_update;
 	game_hooks.frame_done = on_frame_done;
 	game_hooks.log = on_log;
+	/* (the state in a block of its own: on macOS its address is then not one that numbers of the state often read as) */
+	{
+		void *const apart = calloc(1, 0x400000u);
+
+		if (apart && sizeof *game <= 0x400000u)
+			game = memcpy(apart, game, sizeof *game);
+	}
+	if (ps1_census_path)
+		ps1_census_start(ps1_census_path);
 	game_power_on();
 #ifdef SEGASONIC_CONSOLE
 	console_run_start(wide);
