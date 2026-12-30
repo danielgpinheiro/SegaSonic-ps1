@@ -8,7 +8,7 @@ The plan is `PLAN.md`, what is done `docs/ps1/STATUS.md`, the commands are at th
 
 ```sh
 make test-fast                                   # this computer only, about a minute
-make test-full                                   # and the emulators, about 5 minutes
+make test-full                                   # and the emulators, about 6 minutes
 python3 tools/ps1/regress.py full -k REG-031     # one entry
 python3 tools/ps1/prove_regress.py REG-031       # its problem put back in a copy: the test has to fail
 ```

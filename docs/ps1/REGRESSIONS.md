@@ -102,7 +102,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 |---|---|---|---|---|---|---|---|---|
 | REG-043 | The last note sounds on through a load | a song the next set lacks was cut, its notes never let go | `e719f31` `platform/sound.cpp`, `sound/layer.c` | user 16:33; CC 16:42-16:44 | user's console test, Mac | fixed | high | fast: `no_note_stays_on_in_a_load`, proven; by hand: 4 |
 | REG-044 | Sound stopped for good at about field 1,100 of the release | the timer's target became 0xFFFF, which PCSX-Redux never reaches | `646f332` `platform/sound.cpp` (`target`) | CC 11:13-11:17 | PX | fixed | high | fast: `the_timers_target`, proven; by hand: 5 |
-| REG-045 | The timer taken for stopped and started again | `once a field` can be twice in one after a long frame, and just after a change of set | `fce8aed` `platform/sound.cpp` (`soundWatch`) | CC 12:48-12:52, 13:31 | DS | fixed | high | full: `the_timer_is_let_alone`, proven; by hand: 5 |
+| REG-045 | The timer taken for stopped and started again | `once a field` can be twice in one after a long frame, and just after a change of set | `fce8aed` `platform/sound.cpp` (`soundWatch`) | CC 12:48-12:52, 13:31 | DS | fixed | high | fast: `the_timer_is_let_alone`, proven; by hand: 5 |
 | REG-046 | The music waits 16 ms once in 3,000 to 9,000 fields | psyqo acknowledges interrupts by read, change, write and loses a timer's | caught, not cured: `646f332` | CC 13:31; GATES, gate 7 | DS | open | medium | full: `the_timers_lost_interrupts`, proven; by hand: 5 |
 | REG-047 | SOUND TEST silent for some songs | the menus' set lacks the stages' songs | `646f332` (`SOUND_13.BIN`) | CC 11:11-11:17 | PX | fixed | high | fast: `sound_test_has_every_song`, proven |
 | REG-048 | The SEGA jingle 4 semitones off | two instruments only the home version plays were not in the survey | `bd5dad6` `tools/ps1/pack/sounds.py` | CC 09:06-09:08 | Mac | fixed | high | fast: `the_jingles_instruments`, proven |
@@ -136,7 +136,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | REG-061 | The same source gives another disc in another folder, with the user's folder names in it | `__FILE__` in the SDK's asserts | `3b051a9` `tools/ps1/exe/make.py` | CC 12:08 | build | fixed | high | fast: `no_folder_names_in_the_program`, proven |
 | REG-062 | The Mac's menu picture changed | the PS1's version text was given to the Mac's program too | `501ecb4` `CMakeLists.txt` | CC 05:41 | Mac | fixed | high | fast: `the_menus_picture`, proven |
 | REG-063 | The guide named the wrong ROM set, and an install line failed | written from memory | `8e5f312`, `0a0c47e` `docs/ps1/BUILD.md` | CC 17:37-17:39 | docs | fixed | high | fast: `the_guides_rom_set`, proven |
-| REG-076 | The first build in a fresh clone fails now and then (`adpcm_encode.dylib`, the linker) | six threads find the encoder's library missing and each compiles it, into one file | none; the same command again gets past it | the test of REG-060, 2026-12-30: once in 4 clones, and 7 of 60 compiles made at once | build | open | high | - |
+| REG-076 | The first build in a fresh clone fails now and then (`adpcm_encode.dylib`, the linker) | six threads find the encoder's library missing and each compiles it, into one file | none; the same command again gets past it | the test of REG-060, 2026-12-30: once in 4 clones, and 7 of 60 compiles made at once | build | open | high | fast: `one_thread_compiles`, the problem is there and it sees it |
 
 ## The tests themselves
 
