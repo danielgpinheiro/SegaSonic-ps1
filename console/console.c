@@ -2228,10 +2228,12 @@ void game_mode_stage_select(void)
 	stage_select_phase = 2;
 }
 
-/* ---- WIDE: the stage's map at the sides, where the board's camera never looks ---- */
-
 #define BOARD_WIDTH        320
 #define BOARD_HEIGHT       224
+
+#ifndef SEGASONIC_PS1    /* (the PS1 has no WIDE: docs/ps1/UPSTREAM_CHANGES.md) */
+/* ---- WIDE: the stage's map at the sides, where the board's camera never looks ---- */
+
 #define CELL_PIXELS        16
 #define LAYER_CELLS_X      64       /* a tilemap: 2 x 2 pages of 32 x 16 cells, 1024 x 512 pixels */
 #define LAYER_CELLS_Y      32
@@ -2698,6 +2700,8 @@ static void fill_sides(const map_layer *layer)
 		}
 }
 
+#endif
+
 /* Plane 'number' is on */
 static bool tilemap_on(int number)
 {
@@ -2707,6 +2711,7 @@ static bool tilemap_on(int number)
 		&& !(number == 3 && video->plane_3_off);
 }
 
+#ifndef SEGASONIC_PS1
 /* Plane 'number' shows the stage's map: on, unflipped, scrolling with the camera; planes 0 and 1
    unzoomed, 2 and 3 (backgrounds, or parts of the map) with no line table and as the map layer
    'map' does exactly */
@@ -2752,6 +2757,8 @@ static bool map_layer_of(int number, map_layer *layer, const map_layer *map)
 	return offset_x > -SCROLL_TRAIL && offset_x < SCROLL_TRAIL && offset_y > -SCROLL_TRAIL && offset_y < SCROLL_TRAIL;
 }
 
+#endif
+
 /* A stage drawn, in any mode of a game or a demo (played, its events, scenes and transitions), but stage
    6, the opening's scenes (pictures 320 pixels wide), and 5, its cage room (the camera stays, its walls
    end past the 320 pixels; its switch scene is stage 0); not the island maps (game modes 4 and 8): their
@@ -2767,12 +2774,17 @@ static bool stage_drawn(void)
    as the camera goes, on every device; each window shows its own part of it), else OPTIONS' */
 static bool wide_on(void)
 {
+#ifdef SEGASONIC_PS1
+	return false;
+#else
 	int continues = 0;
 	bool wide = false;
 
 	return console_lan_settings(&continues, &wide) ? wide : console_window_settings.wide != CONSOLE_WIDE_OFF;
+#endif
 }
 
+#ifndef SEGASONIC_PS1
 /* A stage's map on screen, wider, its sides drawn their own way: a stage drawn but the test corridor (the how
    to play's, player select's), the ending and stage 0, the cage room's switch scene (the tower's platform
    in the sky, the fall by the waterfall): its camera is the scene's, not the stage's sections, and the map
@@ -2781,6 +2793,8 @@ static bool stage_map_shown(void)
 {
 	return wide_on() && stage_drawn() && game->stage < 0x11u && game->stage != 7u && game->stage != 0u;
 }
+
+#endif
 
 #define PAGE_BYTES         0x400u
 
@@ -2818,6 +2832,13 @@ static bool bitmap_shows_pages(void)
 	return false;
 }
 
+/* In a stage the bitmap is off while it is drawn when it would show the pages the planes and the text read */
+bool console_bitmap_hidden(void)
+{
+	return stage_drawn() && bitmap_shows_pages();
+}
+
+#ifndef SEGASONIC_PS1
 /* The frame, with each side's cells of the map the board's camera never shows going on as the cells beside
    them: the stages are drawn as far as it looks, past it they end, or keep a piece of somewhere else. The
    picture draws them in place of the game's (picture_set_cells), which nothing writes: the bitmap, the
@@ -2839,7 +2860,7 @@ void console_draw_frame(void)
 	for (number = 0; number < MAP_LAYERS; number++)
 		if (on[number])
 			fill_sides(&layers[number]);
-	hide_bitmap = stage_drawn() && bitmap_shows_pages();
+	hide_bitmap = console_bitmap_hidden();
 	if (hide_bitmap)
 		*bitmap_hidden = true;
 	picture_set_cells(own_words, own_marks);
@@ -2850,6 +2871,8 @@ void console_draw_frame(void)
 		own_marks[own_cells[index]] = 0u;
 	filled_count = 0;
 }
+
+#endif
 
 /* ---- debug: a stage's sections, as the game's own scroll skip mode (unused) moves the camera ---- */
 
@@ -3335,8 +3358,10 @@ void run_game_mode(void)
 void set_ground_layer_scroll_from_camera(void)
 {
 	original_set_ground_layer_scroll_from_camera();
+#ifndef SEGASONIC_PS1
 	if (console_wide_now() && game->camera_x_pixels >= PICTURE_WIDE_SIDE)
 		game->tile_block_column = (uint16_t)((game->camera_x_pixels - PICTURE_WIDE_SIDE) / BLOCK_PIXELS_X);
+#endif
 }
 
 static bool panel_sides_shown;

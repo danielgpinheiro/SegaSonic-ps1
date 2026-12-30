@@ -574,6 +574,13 @@ void picture_sprites(void)
 
 /* The buffer's row by the frame's columns: scanned as the sprites' flips say ('turned' holds it when it is not the
    buffer's own) */
+static bool no_sprites;
+
+void picture_leave_out_sprites(bool out)
+{
+	no_sprites = out;
+}
+
 static const uint16_t *sprites_row(const struct video_frame *frame, int y, uint16_t *turned)
 {
 	const uint16_t *row = &video.sprites[video.shown_sprites][frame->mix.sprites_flip_y ? HEIGHT - 1 - y : y]
@@ -582,6 +589,11 @@ static const uint16_t *sprites_row(const struct video_frame *frame, int y, uint1
 	   sprites' screen was drawn for a side it does not have) */
 	const int end = frame->side == 0 ? video.sprites_screen[video.shown_sprites] : frame->width;
 
+	if (no_sprites)
+	{
+		memset(turned, 0xff, (size_t)frame->width * sizeof turned[0]);    /* (NO_SPRITE) */
+		return turned;
+	}
 	if (!frame->mix.sprites_flip_x && end >= frame->width)
 		return row;
 	for (int x = 0; x < frame->width; x++)

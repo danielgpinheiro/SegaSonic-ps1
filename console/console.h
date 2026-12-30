@@ -111,6 +111,10 @@ void console_prepare_sprites(uint8_t *sprites, size_t size);
    other screens' pictures end at their 320 pixels, so they keep them, between black bars */
 bool console_wide_now(void);
 
+/* The frame now shown is drawn without its bitmap layer (console_draw_frame does it; a port that draws the picture
+   itself asks) */
+bool console_bitmap_hidden(void);
+
 /* The frame drawn (the port calls it from game_hooks.frame_shown): picture_draw_frame, with WIDE's sides of a
    stage's map gone on where the board's camera never looks */
 void console_draw_frame(void);

@@ -39,6 +39,7 @@
 #include "video/port_picture.h"
 #ifdef SEGASONIC_CONSOLE
 #include "console.h"
+#include "../ps1/host/ps1_host.h"
 #include "console_run.h"
 #else
 #define CONSOLE_USAGE ""
@@ -235,6 +236,9 @@ static void on_frame_done(void)
 	const uint64_t frame = FRAMES_RUN - 1;
 
 	state_notes_frame(frame);
+#ifdef SEGASONIC_CONSOLE
+	ps1_host_frame_done();
+#endif
 	if (video_hashes)
 		fprintf(video_hashes, "%" PRIu64 " %016" PRIx64 "\n", frame, picture_frame_hash());
 	if (sound_hashes || sound_wav)
@@ -286,6 +290,8 @@ static void on_controls_update(void)
 	static const struct script_actions actions = { state_set, state_made, script_mode, script_saved, NULL };
 
 #ifdef SEGASONIC_CONSOLE
+	if (ps1_host_controls())
+		return;
 	console_run_controls_before();
 #endif
 	test_script_apply(script, CLOCK_RUN, &game_controls, &actions);
@@ -316,9 +322,11 @@ int main(int argc, char **argv)
 #ifdef SEGASONIC_CONSOLE
 		const int taken = console_run_option(argc, argv, &index);
 
-		if (taken < 0)
+		const int taken_ps1 = taken ? 0 : ps1_host_option(argc, argv, &index);
+
+		if (taken < 0 || taken_ps1 < 0)
 			return 1;
-		if (taken > 0)
+		if (taken > 0 || taken_ps1 > 0)
 			continue;
 #endif
 		if (strcmp(argv[index], "--frames") == 0 && index + 1 < argc)
@@ -417,6 +425,10 @@ int main(int argc, char **argv)
 		if (!frames_given && test_script_frames(script))
 			frames_wanted = test_script_frames(script);
 	}
+#ifdef SEGASONIC_CONSOLE
+	if (!frames_given && ps1_host_frames())
+		frames_wanted = ps1_host_frames();
+#endif
 	if (video_hashes_path || video_dump_count || sprite_census_path || tile_census_path)
 	{
 		const char *workers = getenv("SEGASONIC_VIDEO_WORKERS");
@@ -485,6 +497,7 @@ int main(int argc, char **argv)
 	game_power_on();
 #ifdef SEGASONIC_CONSOLE
 	console_run_start(wide);
+	ps1_host_start();
 #endif
 	for (;;)
 	{
@@ -507,6 +520,7 @@ int main(int argc, char **argv)
 	}
 #ifdef SEGASONIC_CONSOLE
 	console_run_end();
+	ps1_host_end();
 #endif
 	if (sound_wav)
 	{

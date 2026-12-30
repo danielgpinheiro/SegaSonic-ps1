@@ -6,5 +6,7 @@ Base `b11d694`. Everything else of the port is in files of its own.
 |---|---|---|
 | `runtime/src/tables.c` | the tables' memory comes from large blocks, one item more than asked each | the state hashes on macOS (`docs/ps1/FEASIBILITY.md`); no value of the game changes |
 | `ports/headless/state/state_places.c` | the scripts' made-up records in a block of their own | the same |
-| `ports/headless/main.c` | the state in a block of its own; `--ps1-census PATH` | the same; the census |
-| `CMakeLists.txt` | `ports/headless/ps1_census.c` | the census |
+| `ports/headless/main.c` | the state in a block of its own; `--ps1-census PATH`; the calls to `ports/ps1/host/ps1_host.c` (home version only) | the same; the census; the PS1's tests |
+| `CMakeLists.txt` | `ports/headless/ps1_census.c`; `segasonic_home_headless` (the console build without the LAN library) and `segasonic_ps1_headless` (`SEGASONIC_PS1`) | the census; the PS1's tests |
+| `console/console.c`, `console.h` | `SEGASONIC_PS1` leaves WIDE out; `console_bitmap_hidden`, taken out of `console_draw_frame` | the PS1 has no wide picture (and WIDE is the only code with doubles); its renderer asks whether the bitmap shows |
+| `runtime/src/video_draw.c`, `runtime/include/video/picture.h` | `picture_leave_out_sprites` | the image comparer |

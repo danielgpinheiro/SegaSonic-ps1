@@ -229,8 +229,23 @@ if(SONIC_DECOMPILED)
 		target_link_libraries(sonic_game_console PUBLIC arcade_lan)
 		target_compile_definitions(sonic_game_console PUBLIC SEGASONIC_LAN)
 	endif()
-	add_executable(segasonic_console_headless ${SONIC_HEADLESS} ports/headless/console_run.c)
+	set(SONIC_PS1_TESTS ports/ps1/host/ps1_host.c ports/ps1/test/input_script.c ports/ps1/test/state_compact.c)
+	add_executable(segasonic_console_headless ${SONIC_HEADLESS} ports/headless/console_run.c ${SONIC_PS1_TESTS})
 	target_link_libraries(segasonic_console_headless PRIVATE sonic_game_console sonic_data)
+
+	# The PS1 tests' reference: the console build as it is without the LAN library (tools/ps1/test/check_home.py --save)
+	sonic_game_library(sonic_game_home ${SONIC_CONSOLE_SOURCES})
+	target_include_directories(sonic_game_home PUBLIC console)
+	target_compile_definitions(sonic_game_home PUBLIC SEGASONIC_CONSOLE SEGASONIC_VERSION="${PROJECT_VERSION}")
+	add_executable(segasonic_home_headless ${SONIC_HEADLESS} ports/headless/console_run.c ${SONIC_PS1_TESTS})
+	target_link_libraries(segasonic_home_headless PRIVATE sonic_game_home sonic_data)
+
+	# The PS1's configuration on the host: the console build with no WIDE and no LAN
+	sonic_game_library(sonic_game_ps1 ${SONIC_CONSOLE_SOURCES})
+	target_include_directories(sonic_game_ps1 PUBLIC console)
+	target_compile_definitions(sonic_game_ps1 PUBLIC SEGASONIC_CONSOLE SEGASONIC_PS1 SEGASONIC_VERSION="${PROJECT_VERSION}")
+	add_executable(segasonic_ps1_headless ${SONIC_HEADLESS} ports/headless/console_run.c ${SONIC_PS1_TESTS})
+	target_link_libraries(segasonic_ps1_headless PRIVATE sonic_game_ps1 sonic_data)
 
 	# SDL_GameControllerDB (ports/sdl/controllerdb, zlib License): the community's mappings of game controllers,
 	# this platform's lines built into the games on the computers and Android (TMNT's players' report: an Nvidia

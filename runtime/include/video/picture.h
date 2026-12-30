@@ -39,6 +39,9 @@ void picture_draw_frame(void);
 /* The last frame: PICTURE_MAX_WIDTH pixels a row, PICTURE_HEIGHT rows; its width is 320 or 416 */
 const uint32_t *picture_frame(int *width);
 
+/* For the tests (ports/ps1/host): the frames drawn from now on leave the sprites out */
+void picture_leave_out_sprites(bool out);
+
 /* FNV-1a hash of the last frame's visible pixels (red, green, blue bytes) */
 uint64_t picture_frame_hash(void);
 
