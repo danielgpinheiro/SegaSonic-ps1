@@ -91,8 +91,22 @@ void ps1::testControls() {
 
 void ps1::testFrame() {
     if (!s_playing) return;
+    const uint32_t frame = ps1_test.frames;
+    if (frame % ps1_test.every == 0) {
+        const uint16_t from = lines();
+        uint32_t parts[COMPACT_PARTS];
+        ps1_test.hashes[frame / ps1_test.every] = state_compact_hash(parts);
+        s_from = static_cast<uint16_t>(s_from + lines() - from);    /* (not the frame's) */
+    }
+    ps1_test.frames = frame + 1;
+}
+
+/* the game waits again: how long the frame took whose list was made */
+static void timed() {
+    using namespace ps1;
     const uint32_t frame = ps1_test.frames, disc = g_cd.lines - s_disc;
     const uint32_t took = static_cast<uint16_t>(static_cast<uint16_t>(lines() - s_from) - disc);
+    if (frame >= ps1_test.wanted) return;
     const auto most = [frame](uint8_t *of, uint32_t value) {
         if (value > 255) value = 255;
         if (value > of[frame >> s_shift]) of[frame >> s_shift] = static_cast<uint8_t>(value);
@@ -102,15 +116,10 @@ void ps1::testFrame() {
     ps1_test.most = took > ps1_test.most ? took : ps1_test.most;
     ps1_test.over += took > 263;
     ps1_test.draw_most = g_drawLines > ps1_test.draw_most ? g_drawLines : ps1_test.draw_most;
-    if (frame % ps1_test.every == 0) {
-        uint32_t parts[COMPACT_PARTS];
-        ps1_test.hashes[frame / ps1_test.every] = state_compact_hash(parts);
-    }
     if (static uint32_t late; late != render_counts.sprites_late) {
         late = render_counts.sprites_late;
         ps1_test.late_at = frame;
     }
-    ps1_test.frames = frame + 1;
 }
 
 static void over() {
@@ -168,6 +177,7 @@ bool ps1::testFrames(void (*frame)()) {
         s_from = lines();
         g_drawLines = 0;
         frame();
+        timed();
         if (ps1_test.frames >= ps1_test.wanted) over();
         return true;
     }
@@ -188,6 +198,7 @@ bool ps1::testFrames(void (*frame)()) {
         s_from = lines();
         g_drawLines = 0;
         frame();
+        timed();
         if (ps1_test.frames >= ps1_test.wanted) over();
     }
     return true;

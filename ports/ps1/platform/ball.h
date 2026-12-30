@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-enum { BALL_START = 12, BALL_RISE = 12 };    /* the cross: the first frame's counts, and the frames to the top speed */
+enum { BALL_START = 24, BALL_RISE = 4 };    /* the cross: the first frame's counts, and the frames to the top speed. (12 and 12 felt late in the hand) */
 
 struct ball
 {

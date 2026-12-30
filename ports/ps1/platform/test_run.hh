@@ -22,7 +22,7 @@ extern "C" struct ps1_test_run {
     uint32_t late_at, every;                       /* the frame the last late one was in */
     uint32_t hashes[1024];                         /* after frames 0, every, 2 * every... */
     uint32_t pictures[1024];                       /* their pictures, 0: none */
-    uint8_t lines[16384];                          /* each frame's horizontal blanks, the disc's apart, 255 at most; the most of 2, 4... frames in a script of over 16,384, 32,768... */
+    uint8_t lines[16384];                          /* each frame's horizontal blanks, from its pads to its list made, the disc's apart, 255 at most; the most of 2, 4... frames in a script of over 16,384, 32,768... */
     uint8_t draw[16384];                           /* what of them its list took */
     uint32_t sound_events;                         /* what the sound program asked for, in the game's own time */
     uint32_t sound_missing, sound_spent, sound_longest;    /* notes without a sound; of the CPU's clock / 8, the timer's interrupts */

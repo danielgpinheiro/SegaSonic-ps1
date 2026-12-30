@@ -143,8 +143,7 @@ bool ps1::pauseRun() {
     soundPause();
     rumbleStop();
     console_pause_choice(choice);
-    fiberYield();    /* (the frame's list goes, then it is shown) */
-    fiberYield();
+    fiberYield();    /* (the frame's list went as this field began: now it is shown) */
     gpuWait();
     first(gpuHidden());
     show();
@@ -175,7 +174,6 @@ int ps1::pauseAsk(const char *const *lines, int count, const char *const answers
 
     s_asks = {lines, answers, count, 0};
     soundPause();
-    fiberYield();
     fiberYield();
     gpuWait();
     clear(true);

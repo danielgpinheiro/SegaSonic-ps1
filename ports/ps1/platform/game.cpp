@@ -34,11 +34,23 @@ bool s_title_over;          /* the title's block is over that one's end */
 
 bool s_leaves;              /* the pause's EXIT was picked: the game starts again at the main menu */
 
+/* The field is waited for here, between a frame's picture and the pads: what is pressed is read as the field starts, the logic has it at
+   once and the list it makes goes to the GPU a field later. The game's own end of a frame comes after the pads: waiting there, they
+   would lie for a field before the logic looked at them */
+void (*s_picture)();
+
+void frameShown() {
+    if (s_picture) s_picture();
+    ps1::fiberYield();
+}
+
 void frameDone() {
     ps1::testFrame();
-    if ((ps1::padsWantPause() || ps1::testWantsPause()) && ps1::pauseRun()) s_leaves = true;
+    if ((ps1::padsWantPause() || ps1::testWantsPause()) && ps1::pauseRun()) {
+        s_leaves = true;
+        ps1::fiberYield();    /* (it does not come back) */
+    }
     ps1::cardFrame();
-    ps1::fiberYield();
 }
 
 void play() {
@@ -91,6 +103,8 @@ void ps1::gameStart() {
     game_hooks.frame_done = frameDone;
     console_ps1_lines = !testPlays();
     gpuStart();
+    s_picture = game_hooks.frame_shown;
+    game_hooks.frame_shown = frameShown;
     fiberStart(play);
 }
 
