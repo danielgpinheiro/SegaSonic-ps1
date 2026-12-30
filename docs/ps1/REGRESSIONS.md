@@ -132,7 +132,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 
 | ID | Symptom | Root cause | Fix | Evidence | Environment | Status | Confidence | Check |
 |---|---|---|---|---|---|---|---|---|
-| REG-060 | A fresh clone does not build | the tables' list used before it is made; mkpsxiso and submodules taken for there; notes only an old build had | `4d90a8d`, `fc7330b`, `4f663c3`, `8a67884` | CC 11:49-12:07 | build | fixed then returned | high | fast: `what_a_fresh_clone_needs`, proven; full: `a_fresh_clone_makes_the_disc`, UNPROVEN |
+| REG-060 | A fresh clone does not build | the tables' list used before it is made; mkpsxiso and submodules taken for there; notes only an old build had | `4d90a8d`, `fc7330b`, `4f663c3`, `8a67884` | CC 11:49-12:07 | build | fixed then returned | high | fast: `what_a_fresh_clone_needs`, proven; full: `a_fresh_clone_makes_the_disc`, proven |
 | REG-061 | The same source gives another disc in another folder, with the user's folder names in it | `__FILE__` in the SDK's asserts | `3b051a9` `tools/ps1/exe/make.py` | CC 12:08 | build | fixed | high | fast: `no_folder_names_in_the_program`, proven |
 | REG-062 | The Mac's menu picture changed | the PS1's version text was given to the Mac's program too | `501ecb4` `CMakeLists.txt` | CC 05:41 | Mac | fixed | high | fast: `the_menus_picture`, proven |
 | REG-063 | The guide named the wrong ROM set, and an install line failed | written from memory | `8e5f312`, `0a0c47e` `docs/ps1/BUILD.md` | CC 17:37-17:39 | docs | fixed | high | fast: `the_guides_rom_set`, proven |
