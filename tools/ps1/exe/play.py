@@ -64,6 +64,7 @@ LUA = """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
 PCSX.settings.emulator.Mcd1Inserted = %s
 PCSX.settings.emulator.Mcd2Inserted = false
+for port = 1, 2 do PCSX.settings.pads[port].PadType = 'Keyboard' end    -- (a keyboard, which it has none of: else it plays with the Mac's own gamepad)
 local ram = ffi.cast('uint8_t*', PCSX.getMemPtr())
 local events, places, next_one, field = {%s}, {%s}, 1, 0
 local seen = io.open('watch.bin', 'wb')

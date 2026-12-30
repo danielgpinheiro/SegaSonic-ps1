@@ -33,6 +33,7 @@ LUA = """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
 PCSX.settings.emulator.Mcd1Inserted = false
 PCSX.settings.emulator.Mcd2Inserted = false
+for port = 1, 2 do PCSX.settings.pads[port].PadType = 'Keyboard' end    -- (a keyboard, which it has none of: else it plays with the Mac's own gamepad)
 local ram = ffi.cast('uint8_t*', PCSX.getMemPtr())
 local test = ffi.cast('uint32_t*', ram + 0x%x)
 local blanks, ended, seen, since = 0, false, 0, 0
@@ -56,7 +57,7 @@ end)
 def watched(command, **given):
     """runs it; ends it when it stands still: a program that stops leaves the emulator waiting, its messages not written yet"""
     run, before, idle = subprocess.Popen(command, **given), None, 0
-    while run.poll() is None and idle < 30:
+    while run.poll() is None and idle < 300:
         time.sleep(1)
         spent = subprocess.run(["ps", "-o", "time=", "-p", str(run.pid)], capture_output=True, text=True).stdout.strip().split(".")[0]
         idle = idle + 1 if spent == before else 0
@@ -84,7 +85,7 @@ def duckstation(name, image, at, folder, limit, ram, others=None, more=()):
     given = [part for key, value in settings.items() for part in ("-setting", f"{key}={value}")]
     with open(folder / "log.txt", "w") as log:
         code = subprocess.run([DUCK, "-frames", str(limit), "-dumpdir", folder, "-renderer", "Software", "-console", "-log", "Info", *given, *more, image.with_suffix(".cue")],
-                              cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=max(900, limit // 20)).returncode
+                              cwd=folder, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, timeout=max(7200, limit // 5)).returncode
     found = next(folder.rglob("ram.bin"), None)
     if found and found != folder / "ram.bin":
         found.rename(folder / "ram.bin")
