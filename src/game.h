@@ -2201,9 +2201,21 @@ static inline uint8_t *object_fireball_lane_timer(struct object *object, uint32_
 	return lane == 1u ? &object->fireball_lane_timer_1 : &object->fireball_lane_timer_2;
 }
 
+#ifdef SEGASONIC_PS1
+#define SPRITE_FRAME_RECORDS 6142u    /* (tools/ps1/pack/sprites.py asserts it) */
+#endif
+
 /* the program's record of the sprite frame 'tile' past the stage's frames */
 static inline const struct sprite_frame_record *sprite_frame_record_by_tile(uint16_t tile)
 {
+#ifdef SEGASONIC_PS1
+	/* past the table, whose end is not the ROM's here: the flame machine's rods, when it breaks as they are out of its wall. The ROM has
+	   no picture there */
+	static const struct sprite_frame_record none;
+
+	if (tile >= SPRITE_FRAME_RECORDS * 8u)
+		return &none;
+#endif
 	if (tile % 8u != 0u)
 		return sprite_frame_record_across(tile);
 	return &sprite_frame_records[tile / 8u];

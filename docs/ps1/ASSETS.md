@@ -63,5 +63,7 @@ nothing is over its room
 - **Sounds kept at a lower rate** so that stages 03, 08, 09, 0A and 10 fit: 8 samples of 134, chosen by the noise it adds, which stays
   under 1 % of each one's energy. To be listened to by the user.
 - **Not in the lists.** The sprites and fixed-layer tiles of a stage come from the tests, so a player may meet one no test met.
-  Sprites: done in phase 5 (`STREAMING.md`: more in each set, and `SPR_ALL.BIN` for the rest). The same is needed for tiles.
+  Sprites: done in phase 5 (`STREAMING.md`: more in each set, and `SPR_ALL.BIN` for the rest). Tiles have no
+  such way out: one that is in no list is drawn empty and counted. All that a stage's block map writes is in its list whether a test went
+  there or not, and the tests now play every stage to its end with every character without missing one, so what is left is small.
 - A sound asked for in 6 stages or more is in all of them, for the same reason.

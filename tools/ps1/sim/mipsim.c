@@ -2,7 +2,8 @@
  *    mipsim.c: runs a program built for the PS1's CPU on the host, for the port's tools and tests
  *
  *    license:BSD-3-Clause
- *    Usage: mipsim [--ram MB] [--profile FILE [--for FUNCTION]] [--limit MILLIONS] PROGRAM.elf [ARGUMENT ...]
+ *    Usage: mipsim [--ram MB] [--profile FILE [--for FUNCTION]] [--limit MILLIONS] [--guards FILE] PROGRAM.elf [ARGUMENT ...]
+ *    --guards: the words 5AFEBAD5 of the program are marks that nothing should read; who does is written to the file, once an instruction.
  *    An R3000A's integer instructions with branch and load delay slots, and nothing of the machine around it: no GTE,
  *    no hardware registers, no BIOS. The program asks the host through 'syscall', the call's number in v0 (sim.h).
  *    It stops at what a PS1 would stop at: an address not aligned or outside the memory, an unknown instruction; and at
@@ -97,6 +98,22 @@ static bool not_there(uint32_t address)
 		&& (address < allowed_from[1] || address >= allowed_to[1]) && (address < allowed_from[2] || address >= allowed_to[2]);
 }
 
+static uint8_t *guarded;    /* a byte a word of the memory: 1 a mark, 2 said */
+static FILE *guards;
+
+static void guard_read(uint32_t address)
+{
+	const uint32_t here = (pc & 0x1FFFFFFFu) >> 2;
+	char at[256], from[256];
+
+	if (guarded[here] & 2u)
+		return;
+	guarded[here] |= 2u;
+	place(at, sizeof at, pc);
+	place(from, sizeof from, reg[31]);
+	fprintf(guards, "  %08" PRIx32 " read at %s, called from %s, after %" PRIu64 " instructions\n", address, at, from, instructions);
+}
+
 static uint8_t *memory(uint32_t address, uint32_t bytes, bool *is_ram)
 {
 	const uint32_t physical = address & 0x1FFFFFFFu;
@@ -113,6 +130,8 @@ static uint8_t *memory(uint32_t address, uint32_t bytes, bool *is_ram)
 	if (not_there(address))
 		stop("data that is not in memory:", address);
 	*is_ram = true;
+	if (guarded && (guarded[physical >> 2] & 1u))
+		guard_read(address);
 	return ram + physical;
 }
 
@@ -583,6 +602,8 @@ int main(int argc, char **argv)
 			profile = argv[first + 1];
 		else if (strcmp(argv[first], "--for") == 0)
 			leaf_name = argv[first + 1];
+		else if (strcmp(argv[first], "--guards") == 0)
+			guards = fopen(argv[first + 1], "w");
 		else if (strcmp(argv[first], "--limit") == 0)
 			limit = strtoull(argv[first + 1], NULL, 10) * 1000000u;
 		else
@@ -596,6 +617,12 @@ int main(int argc, char **argv)
 	argument_count = argc - first - 1;
 	arguments = argv + first + 1;
 	load_program(argv[first]);
+	if (guards)
+	{
+		guarded = calloc(ram_size / 4u, 1);
+		for (uint32_t word = 0; guarded && word < ram_size / 4u; word++)
+			guarded[word] = ((const uint32_t *)(const void *)ram)[word] == 0x5AFEBAD5u;
+	}
 	next_pc = pc + 4u;
 	reg[29] = 0x80000000u + ram_size - 16u;
 	run();

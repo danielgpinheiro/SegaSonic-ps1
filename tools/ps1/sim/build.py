@@ -95,7 +95,7 @@ def drawing():
     return link([start(), *objects], OUT / "drawing.elf")
 
 
-def linked_logic(flags=("-Os",), name="game"):
+def linked_logic(flags=("-Os",), name="game", guards=False):
     """The same on the data as the PS1 has it (tools/ps1/pack/blocks.py): no loader, no assets pack."""
     sys.path.insert(0, str(ROOT / "tools/ps1/pack"))
     import blocks
@@ -105,7 +105,7 @@ def linked_logic(flags=("-Os",), name="game"):
     game = [path for path in GAME if path.name not in NOT_ON_PS1] + [ROOT / "ports/ps1/game/no_test_mode.c"]
     objects = compile_all([*game, *sources, *TESTS, LIBC, SIM / "sim_libc.c", SIM / "logic.c", SIM / "stages.c"], f"{name}-linked",
                           (*flags, "-DSIM_LINKED", "-DSIM_HASHES", "-DSEGASONIC_VIDEO_PACKED"))
-    data, resident = blocks.make(objects)
+    data, resident = blocks.make(objects, guards)
     # (the tables' pointers are the data's; the program's own, without a value, give way)
     of_tables = next(path for path in objects if path.name == "src__table.c.o")
     weak = OUT / f"{name}-linked" / "table-weak.o"
@@ -127,7 +127,7 @@ def linked_logic(flags=("-Os",), name="game"):
         + "".join(f"\t.code_{number} : {{ _code_{number} = .; {of}(.text .text.* .rodata .rodata.*) . = ALIGN(4); _code_{number}_end = .; }} :data\n"
                   for number, of in enumerate(codes.values())))
     script.write_text(text)
-    return link([start(), *objects, data], OUT / f"linked-{name}.elf", script=script)
+    return link([start(), *objects, data], OUT / f"linked-{name}{'-guards' if guards else ''}.elf", script=script)
 
 
 def simulator():

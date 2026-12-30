@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """The PS1 build's logic on the data as the PS1 has it, in mipsim, against the home version's references, frame by frame:
 the game's state (build/ps1test/reference, make test-home) and the video's (the same logic on the assets pack's own data,
-kept until the program or the pack changes). Usage: check_logic.py [--frames N] [SCRIPT ...]"""
+kept until the program or the pack changes). --guards: with a mark after each table and record, and which instructions read one, that is past an end; what is there on the
+PS1 is whatever the linker put, so the build must have what the game reads (program.py).
+Usage: check_logic.py [--frames N] [--guards] [SCRIPT ...]"""
 import argparse
 import hashlib
 import subprocess
@@ -19,9 +21,9 @@ SCRIPTS = ROOT / "build/ps1test/scripts"
 ASSETS = ROOT / "build/bin/segasonic.assets"
 
 
-def play(program, ram, name, made, frames):
+def play(program, ram, name, made, frames, more=()):
     made.parent.mkdir(parents=True, exist_ok=True)
-    done = subprocess.run([build.MIPSIM, "--ram", str(ram), program, ASSETS, SCRIPTS / f"{name}.ssi", made, *([str(frames)] if frames else [])],
+    done = subprocess.run([build.MIPSIM, *more, "--ram", str(ram), program, ASSETS, SCRIPTS / f"{name}.ssi", made, *([str(frames)] if frames else [])],
                           capture_output=True, text=True)
     return (done.stderr[:1500] or f"ended with {done.returncode}") if done.returncode else ""
 
@@ -29,11 +31,12 @@ def play(program, ram, name, made, frames):
 def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("--frames", type=int)
+    asked.add_argument("--guards", action="store_true")
     asked.add_argument("scripts", nargs="*")
     asked = asked.parse_args()
     names = asked.scripts or sorted(path.stem for path in SCRIPTS.glob("*.ssi"))
     build.simulator()
-    loader, linked = build.logic(), build.linked_logic()
+    loader, linked = build.logic(), build.linked_logic(guards=asked.guards)
     of = hashlib.sha256(loader.read_bytes() + ASSETS.read_bytes()).hexdigest()[:12]
     wrong = 0
 
@@ -47,6 +50,12 @@ def main():
             if not said:
                 part.rename(kept)
         made = OUT / "linked" / f"{name}.bin"
+        if asked.guards:
+            made = made.with_suffix(".guards")
+            log = made.with_suffix(".reads")
+            said = said or play(linked, 8, name, made, asked.frames, ("--guards", log))
+            past = log.read_text() if log.exists() else ""
+            return not said and not past, f"{name}: " + (said + past or "nothing read past an end").rstrip()
         said = said or play(linked, 8, name, made, asked.frames)
         if said:
             return False, f"{name}: {said}"

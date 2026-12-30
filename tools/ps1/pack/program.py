@@ -20,6 +20,7 @@ class Piece:
     def __init__(self, address, data, place, each):
         self.address, self.data, self.place, self.each = address, data, place, each
         self.pointers, self.functions, self.tables, self.starts = {}, {}, [], {}
+        self.pointed = len(data)    # (a table of pointers': up to its last one)
 
 
 def read(path):
@@ -106,11 +107,14 @@ def pieces():
                 f"{word:#x}, at {piece.address:#x}+{index * 4:#x} (place {piece.place}, {len(piece.data)} bytes), is in no piece; "
                 f"the one before: {target.address:#x}, {len(target.data)} bytes, place {target.place}")
             piece.pointers[index * 4] = (target, word - target.address)
-    for piece in order:    # the tables of pointers end at their last pointer
+    # (the empty entries after its last pointer are a table's too: a trapped Mighty's fifth animation is one, and the game reads it)
+    for piece in order:
         if piece.place is None:
             assert piece.pointers or piece.functions, piece.tables
-            last = max([*piece.pointers, *piece.functions])
-            piece.data = piece.data[:last + 4]
+            end = piece.pointed = max([*piece.pointers, *piece.functions]) + 4
+            while piece.data[end:end + 4] == bytes(4):
+                end += 4
+            piece.data = piece.data[:end]
     tables = {}
     for name, _, value in named:
         piece = found[inside.get(value, value)]

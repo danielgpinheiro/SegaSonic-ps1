@@ -248,8 +248,10 @@ static uint64_t note_row(const state_member *row, uint64_t name, const uint8_t *
 			uint64_t word = 0;
 
 			memcpy(&word, record + row->offset + at, row->bytes - at < 8 ? row->bytes - at : 8);
+			/* (PS1 port: macOS puts the program just above 0x100000000, so two numbers side by side, the second a 1, read as a function's
+			   address in one run of some ten. A raw structure has no function in it: such a word is what it is when it names nothing) */
 			if (word)
-				note += mix(name + at * 0x9e3779b97f4a7c15ull + pointer_hash(word) * 0x2545f4914f6cdd1dull);
+				note += mix(name + at * 0x9e3779b97f4a7c15ull + (state_function_of(word) ? 1u : pointer_hash(word)) * 0x2545f4914f6cdd1dull);
 		}
 		return note;
 	}

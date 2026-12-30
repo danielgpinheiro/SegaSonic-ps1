@@ -71,7 +71,10 @@ def blocks(order, tables):
     return made, staged
 
 
-def write(order, tables, functions, variables, placed):
+GUARD = 0x5AFEBAD5    # (mipsim --guards)
+
+
+def write(order, tables, functions, variables, placed, path=None, guards=False):
     made, staged = blocks(order, tables)
     number = {piece.address: index for index, piece in enumerate(order)}
     common = {piece.address for piece in made[0][1]}
@@ -107,6 +110,7 @@ def write(order, tables, functions, variables, placed):
 
     def put(section, label, words):
         lines.extend([f'\t.section .{section}.{label}, "aw"', "\t.align 2", f"{label}:"])
+        words = words + [f"{GUARD:#x}"] * (16 if guards else 0)
         lines.extend("\t.word " + ",".join(words[i:i + 16]) for i in range(0, len(words), 16))
 
     floors = usage.reach([target for name in FLOOR_TABLES for target, _ in tables[name].pointers.values()])
@@ -125,14 +129,15 @@ def write(order, tables, functions, variables, placed):
             continue
         ending = next((f"_{scene:02x}" for scene, names in SCENES.items() if name in names), "")
         lines += [f'\t.section .data.{variable}, "aw"', f"\t.globl {variable}", "\t.align 2", f"{variable}:", f"\t.word p{number[piece.address]}{ending}+{piece.starts[name]}"]
-    MADE.write_text("\n".join(lines) + "\n")
+    (path or MADE).write_text("\n".join(lines) + "\n")
     VARIABLES.write_text("\n".join(sorted(set(variables.values()))) + "\n")
     return made
 
 
-def make(objects):
+def make(objects, guards=False):
     """The object with the data for the game compiled as 'objects', and which of their sections stay resident ({file: [section]}).
-    Made again when the loader's program, the assets or the functions' places changed. Says why a stage's function stays."""
+    Made again when the loader's program, the assets or the functions' places changed. Says why a stage's function stays.
+    'guards': another one, with 16 words of a mark after each piece, which nothing may read (check_logic.py --guards)."""
     order, tables = program.pieces()
     names = symbols(OUT / "tables0.elf")
     first = program.read(OUT / "tables0.bin")
@@ -143,9 +148,10 @@ def make(objects):
     for path in (program.ASSETS, *sorted(Path(__file__).resolve().parent.glob("*.py")), Path(__file__).resolve().parent / "tables_ps1.c",
                  build.ROOT / "src/table.c", build.ROOT / "src/records.c", build.ROOT / "runtime/src/tables.c"):
         hashed.update(path.read_bytes())
-    stamp, made = OUT / "game_data.stamp", OUT / "game_data.o"
+    called = "game_data_guards" if guards else "game_data"
+    stamp, made, source = (OUT / f"{called}.{end}" for end in ("stamp", "o", "S"))
     if not (made.exists() and stamp.exists() and stamp.read_text() == hashed.hexdigest()):
-        write(order, tables, functions, {name: names[pointer] for name, pointer, _ in first[2]}, placed)
-        build.run([build.PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-G0", "-c", MADE, "-o", made])
+        write(order, tables, functions, {name: names[pointer] for name, pointer, _ in first[2]}, placed, source, guards)
+        build.run([build.PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-G0", "-c", source, "-o", made])
         stamp.write_text(hashed.hexdigest())
     return made, resident

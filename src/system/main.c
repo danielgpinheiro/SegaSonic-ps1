@@ -637,10 +637,18 @@ void run_vblank_copies(void)
 	{
 		uint32_t dest = copy->dest;
 		int repeats = (int8_t)(dest >> 24);
+		const uint16_t *source = copy->source;
+
+#ifdef SEGASONIC_PS1
+		/* stage 10's palette animation goes on from the frame the stage before left, and that can be past its 8: the ROM has the ending's
+		   palettes there. (The queue's pointer is the state's, and stays) */
+		if (game->stage == 0x10u && source == stage_10_cycle_palettes_1[9].colours)
+			source = ending_eggman_cycle_palettes[1].colours;
+#endif
 
 		for (;;)
 		{
-			dest_end = video_program_colours(copy->source, video_colour_place_of(dest), copy->halfwords);
+			dest_end = video_program_colours(source, video_colour_place_of(dest), copy->halfwords);
 			if (repeats-- <= 1)
 				break;
 			dest = video_colour_number(dest_end);

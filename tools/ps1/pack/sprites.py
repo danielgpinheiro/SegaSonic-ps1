@@ -58,6 +58,7 @@ def frames():
     """[(address, words, rows, 8 bits)] of the game's table, in the order of their addresses"""
     _, tables = program.pieces()
     found = set()
+    assert len(tables["sprite_frame_records"].data) == 6142 * 8, "src/game.h: SPRITE_FRAME_RECORDS"
     for width, height, bank, address in struct.iter_unpack("<4H", tables["sprite_frame_records"].data):
         address |= (bank >> 11 & 1 | bank >> 13 & 2) << 20 | (height & 0xF000) << 4
         bits8 = any(first <= address < end for first, end in TITLE_8_BITS)

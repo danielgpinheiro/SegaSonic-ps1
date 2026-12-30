@@ -25,7 +25,7 @@ def split(order, tables):
     """{address: the set of stages, or None for the common ones}, and the tables with an entry a stage"""
     by_stage = {}
     for name, piece in tables.items():
-        if piece.place is None and len(piece.data) == STAGES * 4 and name.startswith(("stage_", "object_group_spawns", "wall_spawns")):
+        if piece.place is None and piece.pointed == STAGES * 4 and name.startswith(("stage_", "object_group_spawns", "wall_spawns")):
             by_stage[name] = piece
     roots = [piece for name, piece in tables.items() if name not in by_stage and piece.address not in {p.address for p in by_stage.values()}]
     common = reach(roots)
@@ -41,7 +41,7 @@ def split(order, tables):
 if __name__ == "__main__":
     order, tables = program.pieces()
     of, by_stage = split(order, tables)
-    names = [n for n, p in tables.items() if p.place is None and len(p.data) == 76 and n not in by_stage]
+    names = [n for n, p in tables.items() if p.place is None and p.pointed == 76 and n not in by_stage]
     print("19 entries, not taken by stage:", names)
     print("by stage:", len(by_stage), " ".join(by_stage))
     size = lambda chosen: sum(len(p.data) + 3 & ~3 for p in order if chosen(of[p.address]))
