@@ -4,12 +4,14 @@
 #   make test-host   that and the arcade version's 98 scripts (about 5 minutes)
 #   make ps1-data    the PS1's data out of the assets, checked against the originals, with each stage's sizes (build/ps1pack)
 #   make test-logic  the logic compiled for the PS1, on the data as the PS1 has it, in the CPU simulator (about 1.5 minutes)
+#   make ps1         the PS1's program (build/ps1); make test-ps1 plays the 45 scripts on it in PCSX-Redux (about 12 minutes)
+#   make test-duck   a dozen scripts in DuckStation with the console's BIOS, when no other DuckStation runs
 #   make prove       a one-unit speed change is caught
 PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: host test-home test-arcade test-host test-logic ps1-data prove
+.PHONY: host test-home test-arcade test-host test-logic ps1-data ps1 test-ps1 test-duck prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
@@ -29,6 +31,15 @@ ps1-data: host
 
 test-logic: host
 	$(PYTHON) tools/ps1/sim/check_logic.py
+
+ps1:
+	$(PYTHON) tools/ps1/exe/make.py release
+
+test-ps1:
+	$(PYTHON) tools/ps1/exe/run.py --jobs 12
+
+test-duck:
+	$(PYTHON) tools/ps1/exe/run.py --on duckstation ice_1p ice_3p attract menus opening_2p desert_3p trap_2p volcano_1p stage_04 stage_06 stage_08 stage_0A stage_0C stage_10 stage_11
 
 prove: host
 	$(PYTHON) tools/ps1/test/prove_harness.py

@@ -28,12 +28,12 @@ def run(command, **more):
     return done
 
 
-def compile_all(sources, name="game", flags=("-Os",)):
-    """The objects of 'sources', made again when they or what they include changed."""
-    folder = OUT / name
+def compile_all(sources, name="game", flags=("-Os",), out=OUT, base=FLAGS, includes=INCLUDES):
+    """The objects of 'sources', made again when they or what they include changed. C++ by its ending."""
+    folder = out / name
     folder.mkdir(parents=True, exist_ok=True)
     stamp = folder / "flags"
-    said = " ".join([*FLAGS, *INCLUDES, *flags])
+    said = " ".join([*base, *includes, *flags])
     same = stamp.exists() and stamp.read_text() == said
 
     def one(source):
@@ -46,7 +46,7 @@ def compile_all(sources, name="game", flags=("-Os",)):
             if all(os.path.exists(path) and os.stat(path).st_mtime < time for path in wanted):
                 return made
         made.unlink(missing_ok=True)
-        run([PREFIX + "gcc", *FLAGS, *flags, *(f"-I{ROOT / path}" for path in INCLUDES), "-MMD", "-MF", needs,
+        run([PREFIX + ("g++" if source.suffix == ".cpp" else "gcc"), *base, *flags, *(f"-I{ROOT / path}" for path in includes), "-MMD", "-MF", needs,
                         "-c", source, "-o", made], check=True)
         return made
 
@@ -78,11 +78,12 @@ RUNTIME = [ROOT / "runtime/src" / name for name in ("game.c", "restart.c", "cloc
                                                     "video_layer_native.c")]
 # the cabinet's test mode: nothing opens it on the PS1 (ports/ps1/game/no_test_mode.c is there instead)
 NOT_ON_PS1 = ("test_mode.c", "board_memory_tests.c")
+LIBC = ROOT / "ports/ps1/game/libc.c"
 TESTS = [ROOT / "ports/ps1/test" / name for name in ("input_script.c", "state_compact.c")]
 
 
 def logic(flags=("-Os",), name="game"):
-    objects = compile_all([*GAME, *RUNTIME, *TESTS, SIM / "sim_libc.c", SIM / "logic.c"], name, (*flags, "-DSIM_HASHES"))
+    objects = compile_all([*GAME, *RUNTIME, *TESTS, LIBC, SIM / "sim_libc.c", SIM / "logic.c"], name, (*flags, "-DSIM_HASHES"))
     return link([start(), *objects], OUT / f"logic-{name}.elf")
 
 
@@ -94,7 +95,7 @@ def linked_logic(flags=("-Os",), name="game"):
 
     sources = [path for path in RUNTIME if path.name not in ("tables.c", "game_data.c")]
     game = [path for path in GAME if path.name not in NOT_ON_PS1] + [ROOT / "ports/ps1/game/no_test_mode.c"]
-    objects = compile_all([*game, *sources, *TESTS, SIM / "sim_libc.c", SIM / "logic.c", SIM / "stages.c"], f"{name}-linked",
+    objects = compile_all([*game, *sources, *TESTS, LIBC, SIM / "sim_libc.c", SIM / "logic.c", SIM / "stages.c"], f"{name}-linked",
                           (*flags, "-DSIM_LINKED", "-DSIM_HASHES", "-DSEGASONIC_VIDEO_PACKED"))
     # (the tables' pointers are the data's; the program's own, without a value, give way)
     of_tables = next(path for path in objects if path.name == "src__table.c.o")

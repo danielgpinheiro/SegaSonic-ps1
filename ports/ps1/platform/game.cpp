@@ -1,0 +1,79 @@
+/*
+ *    game.cpp: the game on the machine: its fiber, its hooks, the stages' data from the disc
+ *
+ *    license:BSD-3-Clause
+ */
+#include "cd.hh"
+#include "fiber.hh"
+#include "pads.hh"
+#include "platform.hh"
+#include "test_run.hh"
+
+extern "C" {
+#include "game/platform.h"
+#include "game/port.h"
+
+/* by stage, then the title's (made by the link: tools/ps1/exe/link.py) */
+extern const struct {
+    uint8_t *start, *end;
+    uint32_t file;
+} ps1_stages[];
+}
+
+namespace {
+
+uint32_t s_loaded = ~0u;    /* the file in the stages' room */
+bool s_title_over;          /* the title's block is over that one's end */
+
+void frameDone() {
+    ps1::testFrame();
+    ps1::fiberYield();
+}
+
+void play() {
+    game_power_on();
+    game_run();
+}
+
+}  // namespace
+
+extern "C" {
+
+/* the stage's code, then its data. Its first part is the floors, which the game started on the title still reads: the title's
+   block goes at the end of the room */
+void platform_stage_start(uint32_t stage) {
+    const auto &of = ps1_stages[stage];
+
+    if (stage == PLATFORM_TITLE) {
+        if (s_title_over) return;
+        s_title_over = true;
+    } else {
+        if (s_loaded == of.file && !s_title_over) return;
+        s_loaded = of.file;
+        s_title_over = false;
+    }
+    ps1::cdRead(of.file, 0, (static_cast<uint32_t>(of.end - of.start) + 2047) / 2048, of.start);
+    psyqo::Kernel::flushCache();
+}
+
+/* the data were linked with the program */
+void game_tables_attach(void) {}
+
+/* phase 7 */
+void platform_sound_start(void) {}
+void platform_sound_command(uint8_t, uint8_t) {}
+void platform_sound_hold(uint8_t) {}
+
+void function_not_here(void) { ps1::stop(0xF0F0F0F0u, s_loaded); }
+}
+
+void ps1::gameStart() {
+    game_hooks.controls_update = testOpen() ? testControls : padsFrame;
+    game_hooks.frame_done = frameDone;
+    fiberStart(play);
+}
+
+void ps1::gameFrame() {
+    if (testFrames(fiberResume)) return;
+    fiberResume();
+}

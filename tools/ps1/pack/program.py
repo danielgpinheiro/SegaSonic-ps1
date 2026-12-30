@@ -45,7 +45,7 @@ def read(path):
 def run_loader():
     names = [ROOT / "runtime/src" / name for name in ("game.c", "restart.c", "clock.c", "cabinet.c", "saved.c", "game_data.c",
                                                       "video_layer_native.c")]
-    objects = build.compile_all([*build.GAME, *names, build.SIM / "sim_libc.c", ROOT / "tools/ps1/pack/tables_ps1.c",
+    objects = build.compile_all([*build.GAME, *names, build.LIBC, build.SIM / "sim_libc.c", ROOT / "tools/ps1/pack/tables_ps1.c",
                                  ROOT / "tools/ps1/pack/no_sound.c"], "tables", ("-Os",))
     OUT.mkdir(parents=True, exist_ok=True)
 
