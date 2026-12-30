@@ -107,7 +107,7 @@ void blocksFinish() {
         store_lost_arrived(0, false);
     } else {
         const auto *const frame = reinterpret_cast<const struct store_frame *>(s_lostSlot + s_lostPlace % 2048);
-        const uint32_t bytes = s_lostPlace % 2048 + sizeof *frame + (frame->size & 0x7FFFu);
+        const uint32_t bytes = static_cast<uint32_t>(store_pixels(frame) - s_lostSlot) + (frame->size & 0x7FFFu);
         store_lost_arrived(s_lostPlace % 2048, bytes <= STORE_BLOCK);
         s_lostPlace = 0;
     }

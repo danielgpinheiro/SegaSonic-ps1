@@ -81,6 +81,53 @@ def pens_of(address, words, rows, bits8, opaque):
     return pens
 
 
+PARTS = 56    # sprites.h: SPARSE_PARTS
+
+
+def parts_of(pens, bits8):
+    """A large frame's parts, 4 bytes each (sprites.h: sprite_part), that hold all there is in it, when the GPU takes less than three
+    quarters of the whole's time for them. A rectangle's cost is its pixels (gpu_model.c), and with its commands as much as 40 more"""
+    rows, columns = pens.shape
+    if bits8 or pens.size < 9000 or columns > PIECE_BYTES * 2 or rows > PIECE_ROWS:
+        return b""
+    lit = pens != 0
+    best, least = b"", pens.size * 3 / 4
+    for wide in (8, 16):
+        for tall in (4, 8, 16):
+            cells = np.pad(lit, ((0, -rows % tall), (0, -columns % wide))).reshape(-(-rows // tall), tall, -1, wide).any((1, 3))
+            open_, made = {}, []
+            for row, line in enumerate(cells):
+                at, runs, still = 0, [], {}
+                while at < len(line):
+                    if not line[at]:
+                        at += 1
+                        continue
+                    end = at
+                    while end < len(line) and (line[end] or line[end + 1:end + 2].any()):    # (a hole of one cell: not worth another)
+                        end += 1
+                    runs.append((at, end))
+                    at = end
+                for run in runs:
+                    still[run] = open_.get(run) or [run, row, row]
+                    if run not in open_:
+                        made.append(still[run])
+                    still[run][2] = row + 1
+                open_ = still
+            parts, cost = b"", 0
+            for (left, right), top, bottom in made:
+                left, right, top, bottom = left * wide, min(right * wide, columns), top * tall, min(bottom * tall, rows)
+                inside = lit[top:bottom, left:right]
+                across, down = np.flatnonzero(inside.any(0)), np.flatnonzero(inside.any(1))
+                # (from an even texel: the first column of an odd one comes out wrong on a console)
+                x, y, w, h = left + int(across[0]) // 2 * 2, top + int(down[0]), 0, int(down[-1] - down[0]) + 1
+                w = left + int(across[-1]) + 1 - x
+                parts += bytes((x, y, w - 1, h - 1))
+                cost += 40 + w * h
+            if len(made) <= PARTS and cost < least:
+                best, least = parts, cost
+    return best
+
+
 def compressed(data):
     room = ctypes.create_string_buffer(len(data) * 2 + 64)
     size = lz4.LZ4_compress_HC(data, room, len(data), len(room), 12)
@@ -88,14 +135,14 @@ def compressed(data):
 
 
 def convert(key):
-    """(key, x, y, width, height, packed bytes, whether they are packed)"""
+    """(key, x, y, width, height, packed bytes, whether they are packed, its parts)"""
     global graphics
     if graphics is None:
         graphics = GRAPHICS.read_bytes()
     pens = pens_of(*key)
     rows, columns = np.flatnonzero(pens.any(1)), np.flatnonzero(pens.any(0))
     if not len(rows):
-        return key, 0, 0, 0, 0, b"", False
+        return key, 0, 0, 0, 0, b"", False, b""
     x, y = int(columns[0]), int(rows[0])
     pens = pens[y:rows[-1] + 1, x:columns[-1] + 1]
     pens = np.pad(pens, ((0, 0), (0, -pens.shape[1] % (2 if key[3] else 4))))
@@ -103,7 +150,7 @@ def convert(key):
     data = b"".join(data[row:row + PIECE_ROWS, at:at + PIECE_BYTES].tobytes()
                     for row in range(0, data.shape[0], PIECE_ROWS) for at in range(0, data.shape[1], PIECE_BYTES))
     packed = compressed(data)
-    return key, x, y, pens.shape[1], pens.shape[0], packed or data, packed is not None
+    return key, x, y, pens.shape[1], pens.shape[0], packed or data, packed is not None, parts_of(pens, key[3])
 
 
 def ways(chunk):
@@ -129,9 +176,9 @@ def main():
             # (both, whatever the tests saw: the disc has room, and the console must not draw the wrong one)
             both += 1
             chosen += [(plain, 0), (opaque, OPAQUE)]
-    data, rows, whole = bytearray(), [], 0
+    data, rows, parts, whole = bytearray(), [], bytearray(), 0
     places = {}
-    for (key, x, y, width, height, packed, is_packed), flags in chosen:
+    for (key, x, y, width, height, packed, is_packed, some), flags in chosen:
         if packed and (packed, is_packed) not in places:
             places[packed, is_packed] = len(data)
             data += packed + bytes(-len(packed) % 4)
@@ -139,7 +186,9 @@ def main():
         assert len(packed) < RAW
         rows.append(struct.pack(ENTRY, key[0], key[1], key[2], flags | (BITS8 if key[3] else 0), places.get((packed, is_packed), 0),
                                 len(packed) | (0 if is_packed or not packed else RAW), x, y, width, height))
+        parts += bytes([len(some) // 4]) + some
     (OUT / "sprites.bin").write_bytes(data)
+    (OUT / "sprites.parts").write_bytes(parts)    # for each of sprites.dir's: how many, then 4 bytes each
     (OUT / "sprites.dir").write_bytes(b"SSPD" + struct.pack("<I", len(rows)) + b"".join(rows))
     missing = [key for key in seen if key[:4] not in set(keys)]
     print(f"{len(keys)} frames, {len(rows)} kept ({both} both ways, {len(chosen) - len(places)} empty or the same as another), "

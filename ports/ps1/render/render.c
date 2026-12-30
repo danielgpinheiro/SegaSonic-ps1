@@ -1516,6 +1516,7 @@ struct sprite
 	uint8_t flip;             /* bit 0: left to right, bit 1: top to bottom */
 	uint8_t clip;
 	bool erases;              /* of an earlier one of a higher priority nothing is left where this one is (find_erased) */
+	struct region over;       /* then: all those lie in here */
 };
 
 static struct sprite_list
@@ -1685,12 +1686,14 @@ static void find_erased(struct sprite_list *list)
 	{
 		struct sprite *const sprite = &list->sprite[i];
 		const uint32_t level = mix.group[group_of(sprite)].level;
+		struct region over;
 
 		if (level <= highest)
 		{
 			highest = level;
 			continue;
 		}
+		over = (struct region){ RENDER_WIDTH, RENDER_HEIGHT, 0, 0 };
 		for (uint32_t j = 0; j < i; j++)
 		{
 			struct sprite *const under = &list->sprite[j];
@@ -1704,10 +1707,15 @@ static void find_erased(struct sprite_list *list)
 					break;
 				}
 				mix.erasing = sprite->erases = true;
+				over.x0 = under->x < over.x0 ? under->x : over.x0;
+				over.y0 = under->y < over.y0 ? under->y : over.y0;
+				over.x1 = under->x + under->w > over.x1 ? under->x + under->w : over.x1;
+				over.y1 = under->y + under->h > over.y1 ? under->y + under->h : over.y1;
 				if (mix.group[group_of(under)].level < mix.erasing_level)
 					mix.erasing_level = mix.group[group_of(under)].level;
 			}
 		}
+		sprite->over = over;
 	}
 }
 
@@ -1853,16 +1861,52 @@ static void sprite_scaled(struct strand *strand, const struct sprite *sprite, co
 }
 
 /* 'eraser': not the sprite itself but bit 15 where it is, for one at 'level' */
+#define PARTS_SPARE 1024u    /* words left for all else: with less, a frame is drawn whole */
+
+/* a frame drawn by its parts, three in a packet */
+static void sprite_parts(struct strand *strand, const struct sparse_frame *of, const struct sprite_piece *piece, int x, int y, uint32_t page, uint32_t palette, uint32_t blend)
+{
+	const struct sprite_part *part = of->part;
+
+	for (uint32_t left = of->count; left;)
+	{
+		const uint32_t count = left < 3u ? left : 3u;
+		uint32_t *to;
+
+		if (!packet_room(2u + 4u * count))
+			return;
+		to = packet_add(strand, 1u + 4u * count);
+		*to++ = GP0_PAGE | PAGE_KEEP | page;
+		left -= count;
+		for (uint32_t i = 0; i < count; i++, part++, to += 4)
+		{
+			to[0] = GP0_RECT | blend;
+			to[1] = XY(x + part->x, y + part->y);
+			to[2] = (uint32_t)(piece->u + part->x) | (uint32_t)(piece->v + part->y) << 8 | palette << 16;
+			to[3] = XY(part->w + 1, part->h + 1);
+		}
+	}
+}
+
 static void draw_sprite(const struct sprite_list *list, const struct sprite *sprite, uint32_t picture_y, uint32_t level, bool eraser)
 {
 	const uint32_t group = group_of(sprite);
 	const uint32_t number = (mix.group[group].palette_base + ((sprite->colour & mix.sprite_bits) >> mix.group[group].shift >> 4)) & (PALETTES - 1u);
-	const struct region seen = sprite_seen(list, sprite), *const clip = &seen;
+	struct region seen = sprite_seen(list, sprite);
+	const struct region *const clip = &seen;
 	const struct sprite_frame *frame;
 	struct strand *strand;
 	uint32_t palette, blend = 0, adds = 0;
 	bool cut = false;
 
+	/* (it takes away only where something is) */
+	if (eraser)
+	{
+		seen.x0 = sprite->over.x0 > seen.x0 ? sprite->over.x0 : seen.x0;
+		seen.y0 = sprite->over.y0 > seen.y0 ? sprite->over.y0 : seen.y0;
+		seen.x1 = sprite->over.x1 < seen.x1 ? sprite->over.x1 : seen.x1;
+		seen.y1 = sprite->over.y1 < seen.y1 ? sprite->over.y1 : seen.y1;
+	}
 	/* (under the backdrop, or its window is off the screen: not seen) */
 	if (level >= (uint32_t)mix.count || clip->x0 >= clip->x1 || clip->y0 >= clip->y1)
 		return;
@@ -1906,6 +1950,11 @@ static void draw_sprite(const struct sprite_list *list, const struct sprite *spr
 		{
 			uint32_t *to;
 
+			if (frame->sparse && packet_at + sparse_frames[frame->sparse - 1u].count * 5u + PARTS_SPARE < packet_end)
+			{
+				sprite_parts(strand, &sparse_frames[frame->sparse - 1u], piece, sprite->x + (int)left, sprite->y + (int)top, adds | piece->page, palette, blend);
+				continue;
+			}
 			if (!packet_room(6u))
 				return;
 			to = packet_add(strand, 5u);
@@ -1921,6 +1970,22 @@ static void draw_sprite(const struct sprite_list *list, const struct sprite *spr
 			const int u = piece->u, v = piece->v;
 			const int x0 = sprite->x + (int)(mirror ? sprite->w - left - w : left), y0 = sprite->y + (int)(over ? sprite->h - top - h : top);
 
+			/* (its parts are quads then, of 10 words: only with room to spare) */
+			if (frame->sparse && packet_at + sparse_frames[frame->sparse - 1u].count * 10u + PARTS_SPARE < packet_end)
+			{
+				const struct sparse_frame *const parts = &sparse_frames[frame->sparse - 1u];
+
+				for (uint32_t n = 0; n < parts->count; n++)
+				{
+					const struct sprite_part *const part = &parts->part[n];
+					const int wide = part->w + 1, tall = part->h + 1, pu = u + part->x, pv = v + part->y;
+					const int px = mirror ? x0 + (int)w - part->x - wide : x0 + part->x, py = over ? y0 + (int)h - part->y - tall : y0 + part->y;
+
+					quad_add(strand, px, py, px + wide, py + tall, mirror ? pu + wide - 1 : pu, over ? pv + tall - 1 : pv, mirror ? pu - 1 : pu + wide,
+						over ? pv - 1 : pv + tall, piece->page | adds, palette, blend);
+				}
+				continue;
+			}
 			quad_add(strand, x0, y0, x0 + (int)w, y0 + (int)h, mirror ? u + (int)w - 1 : u, over ? v + (int)h - 1 : v, mirror ? u - 1 : u + (int)w,
 				over ? v - 1 : v + (int)h, piece->page | adds, palette, blend);
 		}

@@ -30,10 +30,26 @@ struct sprite_frame
 	uint16_t next;            /* in its chain */
 	uint16_t newer, older;
 	uint8_t pieces, owner;    /* the character it is of, or STORE_CHARACTERS */
+	uint8_t sparse;           /* its number in sparse_frames and one more, or 0: drawn whole */
 	uint8_t x, y;             /* where what is kept is in the whole frame */
 	uint16_t w, h;
 	struct sprite_piece piece[SPRITE_PIECES];
 };
+
+/* a large frame with much of it empty is drawn by parts that hold all there is in it (tools/ps1/pack/sprites.py finds them): the
+   first corner and the size less one, in pixels */
+struct sprite_part
+{
+	uint8_t x, y, w, h;
+};
+#define SPARSE_PARTS    56u
+#define SPARSE_FRAMES   16u    /* so many at once; with more, some are drawn whole */
+struct sparse_frame
+{
+	uint32_t count;
+	struct sprite_part part[SPARSE_PARTS];
+};
+extern struct sparse_frame sparse_frames[SPARSE_FRAMES];
 
 void sprites_power_on(void);
 void sprites_frame_start(uint32_t frame);

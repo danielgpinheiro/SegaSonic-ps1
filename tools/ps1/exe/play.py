@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Plays the release program in DuckStation (no window, no sound, the SCPH-101's BIOS) with a scripted controller, through ports/ps1/platform/pads.cpp,
-and says what the game did. Usage: play.py [--pad digital|analog|mouse] [--every N] [--frames N] [--keep] FRAME:BUTTON[:FRAMES[:VALUE]] ...
+"""Plays the release program in DuckStation (no window, no sound, the SCPH-101's BIOS), or with --on redux in PCSX-Redux (digital pad only), with a scripted controller, through ports/ps1/platform/pads.cpp,
+and says what the game did. Usage: play.py [--on redux] [--pad digital|analog|mouse] [--every N] [--frames N] [--keep] FRAME:BUTTON[:FRAMES[:VALUE]] ...
   a frame is a field from the power on; the menu is there from about 1500 on
   BUTTON  digital: Up Down Left Right Cross Circle Square Start ...; analog also LLeft LRight LUp LDown with a VALUE from 0 to 1;
           mouse: Left Right (its buttons), PointerX with a VALUE from 0 to 1, given again in each of the FRAMES
@@ -13,9 +13,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import disc
+import numpy as np
+
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "render")]
 import make
+import render
 import run
 
 ROOT = make.ROOT
@@ -48,16 +50,72 @@ def offsets(folder):
     return [int(line.split()[1], 0) for line in made.read_text().splitlines() if line.split()[:1] == [".word"]]
 
 
+BITS = {name: bit for bit, name in enumerate("Select L3 R3 Start Up Right Down Left L2 R2 L1 R1 Triangle Circle Cross Square".split())}
+LUA = """local ffi = require('ffi')
+PCSX.settings.spu.Mute = true
+PCSX.settings.emulator.Mcd1Inserted = false
+PCSX.settings.emulator.Mcd2Inserted = false
+local ram = ffi.cast('uint8_t*', PCSX.getMemPtr())
+local events, places, next_one, field = {%s}, {%s}, 1, 0
+local seen = io.open('watch.bin', 'wb')
+listener = PCSX.Events.createEventListener('GPU::Vsync', function()
+  field = field + 1
+  while events[next_one] and events[next_one][1] <= field do
+    local pad = PCSX.SIO0.slots[1].pads[1]
+    if events[next_one][3] then pad.setOverride(events[next_one][2]) else pad.clearOverride(events[next_one][2]) end
+    next_one = next_one + 1
+  end
+  if field %% 60 == 0 then
+    seen:write(ffi.string(ffi.new('uint32_t[1]', field), 4))
+    for _, place in ipairs(places) do seen:write(ffi.string(ram + place, 4)) end
+  end
+  if %d > 0 and field %% %d == 0 then
+    local shot = PCSX.GPU.takeScreenShot()
+    local file = io.open(string.format('frame_%%06d_%%d_%%d_%%d.raw', field, shot.width, shot.height, tonumber(shot.bpp)), 'wb')
+    file:write(tostring(shot.data))
+    file:close()
+  end
+  if field == %d then
+    seen:close()
+    PCSX.quit(0)
+  end
+end)
+"""
+
+
+def redux(folder, image, given, where, frames, every):
+    """[[(field, 4 bytes)] by address]"""
+    (folder / "pcsx.json").write_text('{"SPU": {"Mute": true}, "emulator": {"Mcd1Inserted": false, "Mcd2Inserted": false}}')
+    events = [(int(at), BITS[button], value != "0") for at, _, button, value in (one.split(":") for one in given)]
+    (folder / "run.lua").write_text(LUA % (", ".join(f"{{{at}, {bit}, {str(down).lower()}}}" for at, bit, down in events),
+                                           ", ".join(str(address & 0x1FFFFF) for address in where), every, every or 1, frames))
+    with open(folder / "log.txt", "w") as log:
+        code = run.watched([run.REDUX, "-cli", "-testmode", "-interpreter", "-portable", folder, "-bios", run.EMU / "pcsx-redux-16mb/openbios.bin", "-2mb", "-no-webserver",
+                            "-iso", image.with_suffix(".cue"), "-run", "-stdout", "-dofile", folder / "run.lua"], cwd=folder, stdin=subprocess.DEVNULL, stdout=log,
+                           stderr=subprocess.STDOUT)
+    raw, size = (folder / "watch.bin").read_bytes(), 4 + 4 * len(where)
+    rows = [raw[at:at + size] for at in range(0, len(raw) - size + 1, size)]
+    for path in folder.glob("frame_*.raw"):
+        _, field, w, h, bpp = path.stem.split("_")
+        data, w, h = path.read_bytes(), int(w), int(h)
+        if len(data) == w * h * 2:
+            pixels = np.frombuffer(data, "<u2").reshape(h, w)
+            render.png(folder / f"frame_{field}.png", np.stack([(pixels >> shift & 31) << 3 for shift in (0, 5, 10)], 2).astype(np.uint8))
+        path.unlink()
+    return code, [[(struct.unpack_from("<I", row)[0], row[4 + 4 * n:8 + 4 * n]) for row in rows] for n in range(len(where))]
+
+
 def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("--pad", choices=KINDS, default="digital")
+    asked.add_argument("--on", choices=("duckstation", "redux"), default="duckstation")
     asked.add_argument("--frames", type=int, default=0)
     asked.add_argument("--every", type=int, default=0)
     asked.add_argument("--kind", default="release")
     asked.add_argument("events", nargs="*")
     asked = asked.parse_args()
     folder = make.OUT / asked.kind
-    mine = run.RUNS / "play"
+    mine = run.RUNS / ("play" if asked.on == "duckstation" else "play-redux")
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
     given = inputs(asked.events, asked.pad)
@@ -69,21 +127,27 @@ def main():
     at = make.symbols(folder / "segasonic.elf")["game"] - 0x80010000 + 0x800
     state = struct.unpack_from("<I", (folder / "segasonic.exe").read_bytes(), at)[0]
     where = [state + offset for offset in offsets(mine)]
+    if asked.on == "redux":
+        code, watched = redux(mine, folder / "segasonic.bin", given, where, frames, asked.every)
     for address in where:
         more += ["-watch", f"{address & 0x1FFFFF:x}:4"]
-    code = run.duckstation("play", folder / "segasonic.bin", 0, mine, frames, 2, settings, more)
+    if asked.on == "duckstation":
+        code = run.duckstation("play", folder / "segasonic.bin", 0, mine, frames, 2, settings, more)
     print(f"ended with {code}, {frames} fields; {len(list(mine.rglob('frame_*.png')))} pictures in {mine}")
-    seen = []
-    for number, (_, letter) in enumerate(NUMBERS.values()):
-        path = next(mine.rglob(f"watch_{number}.bin"), None)
-        raw = path.read_bytes() if path else b""
-        seen.append([(struct.unpack_from("<I", raw, 8 + at)[0], struct.unpack_from("<" + letter, raw, 12 + at)[0]) for at in range(0, len(raw), 16)])
+    if asked.on == "duckstation":
+        watched = []
+        for number in range(len(where)):
+            path = next(mine.rglob(f"watch_{number}.bin"), None)
+            raw = path.read_bytes() if path else b""
+            watched.append([(struct.unpack_from("<I", raw, 8 + at)[0], raw[12 + at:16 + at]) for at in range(0, len(raw), 16)])
+    seen = [[(field, struct.unpack_from("<" + letter, raw)[0]) for field, raw in rows] for rows, (_, letter) in zip(watched, NUMBERS.values())]
     for row in zip(*seen):
         values = {name: value for name, (_, value) in zip(NUMBERS, row)}
         for name in ("x", "y", "vx", "vy"):
             values[name] = round(values[name] / 65536, 2)
         print(f"{row[0][0]:6d}  " + "  ".join(f"{name} {value}" for name, value in values.items()))
-    print(run.said(mine))
+    if asked.on == "duckstation":
+        print(run.said(mine))
     return code != 0
 
 

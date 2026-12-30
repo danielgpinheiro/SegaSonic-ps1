@@ -24,12 +24,16 @@ struct store_read
 	uint8_t *to[STORE_READ];
 };
 
-/* What the drawing finds: 8 bytes, then the pixels */
+/* What the drawing finds: 8 bytes, 'parts' words (sprites.h: sprite_part), then the pixels */
 struct store_frame
 {
 	uint16_t size;
-	uint8_t x, y, half_width, height, unused[2];
+	uint8_t x, y, half_width, height, parts, unused;
 };
+static inline const uint8_t *store_pixels(const struct store_frame *frame)
+{
+	return (const uint8_t *)(frame + 1) + frame->parts * 4u;
+}
 
 /* 'index': the file up to its first block. 'slots' has room for 'count' blocks; with room for all of them they lie one after another
    and 'there' says they are read already (what 'count' is above them is for store_lost). The memory stays the caller's */

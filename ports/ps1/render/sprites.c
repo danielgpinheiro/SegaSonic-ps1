@@ -29,6 +29,9 @@ static uint32_t last_index[STORE_CHARACTERS], last_key[STORE_CHARACTERS];    /* 
 static const uint8_t *file_all;
 static uint8_t *unpack_room;
 static uint32_t unpack_bytes;
+struct sparse_frame sparse_frames[SPARSE_FRAMES];
+static uint16_t sparse_of[SPARSE_FRAMES];    /* the frame each was made for (it may be another's since) */
+static uint32_t sparse_next;
 
 static uint32_t chain_of(uint32_t key)
 {
@@ -215,6 +218,22 @@ static bool slot_make(uint32_t w, uint32_t h, struct sprite_piece *piece)
 	return false;
 }
 
+/* the parts of a frame that is drawn by them, from the file, as the file's block may go before the frame */
+static void sparse_keep(uint32_t index, const struct store_frame *from)
+{
+	const uint32_t number = sparse_next;
+
+	if (!from->parts)
+		return;
+	if (sparse_of[number] < FRAMES && frames[sparse_of[number]].sparse == number + 1u)
+		frames[sparse_of[number]].sparse = 0;
+	sparse_frames[number].count = from->parts;
+	memcpy(sparse_frames[number].part, from + 1, from->parts * sizeof(struct sprite_part));
+	sparse_of[number] = (uint16_t)index;
+	frames[index].sparse = (uint8_t)(number + 1u);
+	sparse_next = (number + 1u) % SPARSE_FRAMES;
+}
+
 static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 {
 	const uint32_t bits8 = flags & SPRITE_BITS8, piece_width = bits8 ? PIECE_HALVES * 2u : PIECE_HALVES * 4u;
@@ -262,10 +281,12 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	frame->next = chain[chain_of(frame->key)];
 	chain[chain_of(frame->key)] = (uint16_t)index;
 	link_newest(index);
+	frame->sparse = 0;
 	if (!w)
 		return frame;
 
-	pixels = (const uint8_t *)(from + 1);
+	sparse_keep(index, from);
+	pixels = store_pixels(from);
 	if (!(from->size & PACKED_RAW))
 	{
 		uint8_t *const to = unpack_room + unpacked;

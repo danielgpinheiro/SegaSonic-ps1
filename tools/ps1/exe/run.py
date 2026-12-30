@@ -55,7 +55,7 @@ end)
 def watched(command, **given):
     """runs it; ends it when it stands still: a program that stops leaves the emulator waiting, its messages not written yet"""
     run, before, idle = subprocess.Popen(command, **given), None, 0
-    while run.poll() is None and idle < 10:
+    while run.poll() is None and idle < 30:
         time.sleep(1)
         spent = subprocess.run(["ps", "-o", "time=", "-p", str(run.pid)], capture_output=True, text=True).stdout.strip().split(".")[0]
         idle = idle + 1 if spent == before else 0
@@ -75,7 +75,7 @@ def redux(name, image, at, folder, limit, ram):
 
 def duckstation(name, image, at, folder, limit, ram, others=None, more=()):
     while any(subprocess.run(["pgrep", "-x", other], capture_output=True).returncode == 0 for other in ("DuckStation", "duckstation-regtest")):
-        time.sleep(5)    # (another session's)
+        time.sleep(0.5)    # (another session's)
     settings = {"Main/EmulationSpeed": 0, "GPU/UseThread": "false", "BIOS/SearchDirectory": EMU.parent / "data/bios", "BIOS/PathNTSCU": "SCPH101.BIN",
                 "BIOS/PatchFastBoot": "true", "BIOS/TTYLogging": "true", "MemoryCards/Card1Type": "None", "MemoryCards/Card2Type": "None", **(others or {})}
     if ram == 8:

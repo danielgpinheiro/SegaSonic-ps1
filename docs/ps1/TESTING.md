@@ -12,9 +12,18 @@ DuckStation is shared with other sessions: the runner waits until none runs.
 | Check | What it compares | Reference |
 |---|---|---|
 | `tools/check_scenarios.py` | the arcade version, 98 scripts, 1.5 million frames: state, picture, sound | `tests/reference.txt`, upstream's |
-| `tools/ps1/test/check_home.py` | the PS1 configuration, 45 scripts, 394,000 frames: state, picture, sound, compact state | `tests/ps1/home_reference.txt` |
+| `tools/ps1/test/check_home.py` | the PS1 configuration, 77 scripts, 616,000 frames: state, picture, sound, compact state | `tests/ps1/home_reference.txt` |
 | `tools/ps1/test/test_image_diff.py` | the image comparer itself | |
 | `tools/ps1/test/prove_harness.py` (`make prove`) | a jump 1/65536 of a pixel a frame faster must be caught | |
+
+**Whole stages** (`through_*`, since phase 6). The scripts made before them walk at random, and their `heal` never worked (it writes to the wrong
+objects), so the players died early: `ice_1p` saw 27 % of its stage, others a tenth. **What Gates 1 to 5 said of those stages was true
+only of their beginnings**, and later parts were wrong: Icy Isle's picture broke down for 1,225 frames when its list ran out of
+room. `tools/ps1/test/play_through.py` finds a play that clears a stage: it tries many moves, 24 frames at a time, and keeps the ones that got
+furthest with the most vitality. The moves found are numbers in `tests/ps1/through`. Every stage is cleared by one player; with
+two and three all but the ones named in `docs/ps1/STATUS.md`. A play that ends the program is kept in `build/ps1test`.
+
+`python3 tools/ps1/test/sanitized.py` plays every script with the compiler's checks for bad memory and undefined arithmetic (half a minute).
 
 **The home reference** is written by `segasonic_home_headless`: upstream's console code as it is, WIDE included and off,
 without the LAN library. It plays text scripts through upstream's own script reader. The PS1 configuration

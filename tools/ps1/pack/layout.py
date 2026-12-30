@@ -152,6 +152,16 @@ def commonness(paths, of):
     return {row: len(scripts) for row, scripts in seen.items()}
 
 
+def head_of(frame):
+    """a frame before its pixels: store.h's store_frame and its parts"""
+    _, _, _, _, _, size, x, y, width, height, parts = frame
+    return struct.pack("<H4BBx", size, x, y, width // 2, height, len(parts) // 4) + parts
+
+
+def bytes_of(frame):
+    return len(head_of(frame)) + (frame[5] & 0x7FFF)
+
+
 def blocks_of(met_here, frames, of, all_of, common, spare=()):
     """[(where on the route, whose, 1: no test met them, [keys])]: what is wanted together, together. A character's: the animations
     shown in the most scripts first (in this set, then in all), the order the console reads them in"""
@@ -168,7 +178,7 @@ def blocks_of(met_here, frames, of, all_of, common, spare=()):
         # what comes back again and again may come anywhere
         if bin(bins).count("1") >= (min(3, steps) if owner != ANYBODY else max(3, steps / 3)):
             bins = 0xFFFFFFFF
-        size = (frames[key][5] & 0x7FFF) + 11 & ~3
+        size = bytes_of(frames[key]) + 3 & ~3
         often = common.get(of.get(key[0], key[0]), (0, 0)) if owner != ANYBODY else (0, 0)
         rows.append(((cold, owner, bins != 0xFFFFFFFF, -often[0], -often[1], bins & -bins, bins.bit_length(), str(of.get(key[0], "")), key), bins, size))
 
@@ -197,16 +207,16 @@ def blocks_of(met_here, frames, of, all_of, common, spare=()):
 
 def sprite_file(frames, made, data):
     """SPR_NN.BIN of those blocks. (One with a frame larger than a block or of one block's list is never read in parts: its blocks are cut anywhere)"""
-    whole = len(made) == 1 or any((frames[key][5] & 0x7FFF) + 8 > BLOCK for _, _, _, keys in made for key in keys)
+    whole = len(made) == 1 or any(bytes_of(frames[key]) > BLOCK for _, _, _, keys in made for key in keys)
     body, places = bytearray(), {}
     for number, (_, _, _, keys) in enumerate(made):
         if not whole:
             body += bytes(number * BLOCK - len(body))
         for key in keys:
-            _, _, _, _, place, size, x, y, width, height = frames[key]
+            _, _, _, _, place, size, x, y, width, height, _ = frames[key]
             assert width % 2 == 0 and max(x, y, width // 2, height) < 256 and key[0] < 1 << 24
             places[key] = len(body)
-            body += struct.pack("<H4B2x", size, x, y, width // 2, height) + data[place:place + (size & 0x7FFF)]
+            body += head_of(frames[key]) + data[place:place + (size & 0x7FFF)]
             body += bytes(-len(body) % 4)
     count = -(-len(body) // BLOCK)
     table = made if not whole else [(0xFFFFFFFF, ANYBODY, 0, None)] * count
@@ -228,12 +238,12 @@ def all_file(frames, data):
     start = (1 + index) * SECTOR
     body, table = bytearray(), bytearray()
     for key in keys:
-        _, _, _, flags, place, size, x, y, width, height = frames[key]
-        bytes_ = 8 + (size & 0x7FFF)
+        _, _, _, flags, place, size, *_ = frames[key]
+        bytes_ = bytes_of(frames[key])
         if len(body) % SECTOR + bytes_ > BLOCK:
             body += bytes(-len(body) % SECTOR)
         table += struct.pack("<2I", key[0] | flags << 24, start + len(body))
-        body += struct.pack("<H4B2x", size, x, y, width // 2, height) + data[place:place + (size & 0x7FFF)]
+        body += head_of(frames[key]) + data[place:place + (size & 0x7FFF)]
         body += bytes(-len(body) % 4)
     head = b"SSPA" + struct.pack("<3I", len(keys), index, start) + b"".join(struct.pack("<I", frames[key][3] | key[0] << 8) for key in keys[::256])
     assert len(head) <= SECTOR and len(table) <= index * SECTOR
@@ -260,8 +270,11 @@ def main():
     DISC.mkdir(parents=True, exist_ok=True)
     raw = (OUT / "sprites.dir").read_bytes()
     frames = {}
+    parts, at = (OUT / "sprites.parts").read_bytes(), 0
     for entry in struct.iter_unpack(sprites.ENTRY, raw[8:]):
-        frames[entry[0], bool(entry[3] & sprites.OPAQUE)] = entry
+        end = at + 1 + parts[at] * 4
+        frames[entry[0], bool(entry[3] & sprites.OPAQUE)] = (*entry, parts[at + 1:end])
+        at = end
     data = (OUT / "sprites.bin").read_bytes()
     of, all_of = animations()
     common = commonness([p for p in CENSUS.glob("*.frames") if not any(word in p.stem for word in MADE_UP)], of)
@@ -292,7 +305,7 @@ def main():
         if number == SETS - 1:    # (the scenes have no route)
             met_here = {key: (0xFFFFFFFF, always) for key, (_, always) in met_here.items()}
         made = blocks_of(met_here, frames, of, all_of, {row: (shown[number].get(row, 0), count) for row, count in common.items()}, spares(met_here, of, all_of, number))
-        if any((frames[key][5] & 0x7FFF) + 8 > BLOCK for _, _, _, keys in made for key in keys):    # (all of it in memory: only what is met)
+        if any(bytes_of(frames[key]) > BLOCK for _, _, _, keys in made for key in keys):    # (all of it in memory: only what is met)
             made = [block for block in made if not block[2]]
         file = sprite_file(frames, made, data)
         packed = put(f"SPR_{name}.BIN", file) / 1024
