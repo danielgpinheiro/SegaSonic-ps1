@@ -26,6 +26,7 @@
 /* with the renderer, for its cost (tools/ps1/render/speed.py): the fifth argument is build/ps1pack, and a frame's seventh word is the
    cycles its list took; the profile's cycles are of the lists alone when nothing else is asked for */
 #include "../../../ports/ps1/render/render.h"
+#include "../../../ports/ps1/render/store.h"
 
 static char data_path[256];
 static uint32_t draw_cycles;
@@ -33,10 +34,9 @@ static uint32_t draw_cycles;
 void render_upload_now(const void *from, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { (void)from; (void)x; (void)y; (void)w; (void)h; }
 void render_missing(bool sprite, uint32_t which) { (void)sprite; (void)which; }
 
-static uint8_t *file_of(const char *kind, uint32_t *bytes)
+static uint8_t *file_of(const char *kind, uint32_t set, uint32_t *bytes)
 {
 	static const char digits[] = "0123456789ABCDEF";
-	const uint32_t set = render_set();
 	char path[300];
 	uint8_t *data;
 	FILE *file;
@@ -63,7 +63,7 @@ static uint8_t *file_of(const char *kind, uint32_t *bytes)
 static void on_shown(void)
 {
 	static uint32_t packets[2 * 16384], picture;
-	static uint8_t unpack[45056], work[8192];
+	static uint8_t unpack[98304], work[8192];
 	static bool loaded;
 	uint32_t bytes, before;
 
@@ -71,11 +71,11 @@ static void on_shown(void)
 	{
 		loaded = true;
 		render_memory(packets, 16384, unpack, sizeof unpack);
-		render_tiles_set(file_of("TILES_", &bytes), work);
+		render_tiles_set(file_of("TILES_", render_set(), &bytes), work);
 		{
-			uint8_t *const sprites = file_of("SPR_", &bytes);
+			uint8_t *const sprites = file_of("SPR_", render_sprite_set(), &bytes);
 
-			render_sprites_set(sprites, bytes);
+			store_open(sprites, sprites + store_index_bytes(sprites), store_blocks(sprites), true);
 		}
 	}
 	before = sim_call(0, 0, 0, SIM_CYCLES);

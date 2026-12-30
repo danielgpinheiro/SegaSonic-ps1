@@ -3,6 +3,8 @@
 far apart they are and what they cost.
   render.py [SCRIPT ...]                   a line a script, then the frames furthest apart
   render.py --check [SCRIPT ...]           the same, and fails on what may never happen or on a picture further apart than was accepted
+  render.py --stream BLOCKS FIELDS ...     the same with room for so many blocks of 10 KB of sprites, read from a disc that takes so many
+                                           fields for each read before its first sector
   render.py --by-stage [SCRIPT ...]        the same by stage
   render.py --show SCRIPT FRAME [FRAME ...]  PNGs in build/ps1render: the game's picture, the PS1's, where they differ, VRAM
   render.py --also [SCRIPT ...]            adds what the sets lack to tools/ps1/pack/also.txt (then: make ps1-data)
@@ -28,7 +30,7 @@ FIELD_TICKS = 2 * 564480
 SCREEN = 320 * 224
 
 
-def play(name, shots=(), missing=None):
+def play(name, shots=(), missing=None, uses=None, stream=None):
     OUT.mkdir(parents=True, exist_ok=True)
     out = OUT / f"{name}.rows"
     command = [TOOL, "--ps1-input", SCRIPTS / f"{name}.ssi", "--assets", ROOT / "build/bin/segasonic.assets", "--ps1-render", ROOT / "build/ps1pack", out]
@@ -36,6 +38,10 @@ def play(name, shots=(), missing=None):
         command += ["--ps1-render-at", frame, path]
     if missing:
         command += ["--ps1-render-missing", missing]
+    if stream:
+        command += ["--ps1-render-stream", *stream]
+    if uses:
+        command += ["--ps1-render-uses", uses]
     if shots:
         command += ["--frames", max(frame for frame, _ in shots) + 1]
     done = subprocess.run([str(part) for part in command], capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -93,18 +99,33 @@ def line(title, rows):
 
 
 def also(names):
-    listed = ROOT / "tools/ps1/pack/also.txt"
-    lines = listed.read_text().splitlines()
-    head, known = [line for line in lines if line.startswith("#")], {line for line in lines if not line.startswith("#")}
-    before = len(known)
+    """also.txt: the tiles the sets lack. uses.txt: every sprite the scripts ask for, where on the route and who played"""
+    folder = ROOT / "tools/ps1/pack"
     with ThreadPoolExecutor(10) as pool:
-        list(pool.map(lambda name: play(name, missing=OUT / f"{name}.missing"), names))
+        list(pool.map(lambda name: play(name, missing=OUT / f"{name}.missing", uses=OUT / f"{name}.uses"), names))
+    tiles, sprites = set(), {}
+    lines = (folder / "also.txt").read_text().splitlines()
+    tiles = {line for line in lines if not line.startswith("#")}
+    head = (folder / "uses.txt").read_text().splitlines()
+    for line in head:
+        if not line.startswith("#"):
+            where, key, bins, always = line.split()
+            sprites[where, key] = int(bins, 16), int(always)
+    before = len(tiles), len(sprites)
     for name in names:
-        path = OUT / f"{name}.missing"
-        known |= set(path.read_text().splitlines())
-        path.unlink()
-    listed.write_text("\n".join(head + sorted(known)) + "\n")
-    print(f"{len(known) - before} more, {len(known)} in all")
+        for path in (OUT / f"{name}.missing", OUT / f"{name}.uses"):
+            for line in path.read_text().splitlines():
+                part = line.split()
+                if part[1] == "tile":
+                    tiles.add(line)
+                elif part[1] != "sprite":
+                    bins, always = sprites.get((part[0], part[1]), (0, 7))
+                    sprites[part[0], part[1]] = bins | int(part[2], 16), always & int(part[3])
+            path.unlink()
+    (folder / "also.txt").write_text("\n".join([line for line in lines if line.startswith("#")] + sorted(tiles)) + "\n")
+    (folder / "uses.txt").write_text("\n".join([line for line in head if line.startswith("#")]
+                                               + [f"{where} {key} {bins:X} {always}" for (where, key), (bins, always) in sorted(sprites.items())]) + "\n")
+    print(f"tiles: {len(tiles) - before[0]} more, {len(tiles)}; sprites: {len(sprites) - before[1]} more, {len(sprites)}")
 
 
 # never: a sprite or a tile the set lacks, a full table, a command the GPU would take wrong. In % of the screen: what is far apart
@@ -129,6 +150,7 @@ def main():
     asked.add_argument("--by-stage", action="store_true")
     asked.add_argument("--show", action="store_true")
     asked.add_argument("--also", action="store_true")
+    asked.add_argument("--stream", nargs=2, metavar=("BLOCKS", "FIELDS"))
     asked.add_argument("--check", action="store_true")
     asked.add_argument("--jobs", type=int, default=10)
     asked.add_argument("scripts", nargs="*")
@@ -141,8 +163,14 @@ def main():
     print("of the screen's pixels: apart (median, 95 %, most), far: by more than 6 steps of 31 over the three colours; GPU: % of a field (median, 95 %, most)")
     everything, worst, bad = [], [], 0
     with ThreadPoolExecutor(asked.jobs) as pool:
-        for name, rows in zip(names, pool.map(play, names)):
+        for name, rows in zip(names, pool.map(lambda name: play(name, stream=asked.stream), names)):
             line(name, rows)
+            if asked.stream:
+                late = rows[rows[:, AT["late"]] > 0]
+                where = {}
+                for row in late:
+                    where.setdefault(int(row[1]), []).append(int(row[0]))
+                print("    late in", {f"{number:02X}": f"{len(at)} frames, first {at[:4]}" for number, at in where.items()})
             if asked.check and faults(rows):
                 bad += 1
                 print(f"{name}: WRONG: {', '.join(faults(rows))}")

@@ -6,13 +6,14 @@
 #   make test-logic  the logic compiled for the PS1, on the data as the PS1 has it, in the CPU simulator (about 1.5 minutes)
 #   make test-render the PS1's pictures against the game's, all 45 scripts, on a model of the GPU (about a minute)
 #   make ps1         the PS1's program (build/ps1); make test-ps1 plays the 45 scripts on it in PCSX-Redux (about 12 minutes)
+#   make test-disc   the same at the console's pace: no sprite may come late from the disc with one player (about 15 minutes)
 #   make test-duck   a dozen scripts in DuckStation with the console's BIOS, when no other DuckStation runs
 #   make prove       a one-unit speed change is caught
 PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: host test-home test-arcade test-host test-logic test-render ps1-data ps1 test-ps1 test-duck prove
+.PHONY: host test-home test-arcade test-host test-logic test-render ps1-data ps1 test-ps1 test-disc test-duck prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
@@ -41,6 +42,10 @@ ps1:
 
 test-ps1:
 	$(PYTHON) tools/ps1/exe/run.py --jobs 12
+
+# as it is played, the disc in real time: no sprite late with one player, none missing
+test-disc:
+	$(PYTHON) tools/ps1/exe/run.py --jobs 10 --paced
 
 test-duck:
 	$(PYTHON) tools/ps1/exe/run.py --on duckstation ice_1p ice_3p attract menus opening_2p desert_3p trap_2p volcano_1p stage_04 stage_06 stage_08 stage_0A stage_0C stage_10 stage_11

@@ -2,7 +2,7 @@
  *    cd.hh: whole sectors from the disc
  *
  *    license:BSD-3-Clause
- *    One read at a time. A file is a number of disc_files.h; where each lies is in the disc's FILES.TBL.
+ *    One read at a time: another one waits for it. A file is a number of disc_files.h; where each lies is in the disc's FILES.TBL.
  */
 #pragma once
 #include <stdint.h>
@@ -16,7 +16,10 @@ uint32_t cdFileSize(uint32_t file);                  /* bytes, 0: not on the dis
 
 /* starts 'count' sectors of a file from 'first' on into 'to' (words). cdDone, called until it says so, tries again what failed */
 void cdStart(uint32_t file, uint32_t first, uint32_t count, void *to);
+/* the same, but every 'part' sectors go to the next of up to 8 places */
+void cdStartParts(uint32_t file, uint32_t first, uint32_t count, uint8_t *const *to, uint32_t part);
 bool cdDone();
+void cdFinish();                                     /* waits for the read there is, if any */
 uint32_t cdArrived();                                /* sectors of the read that are there */
 
 void cdRead(uint32_t file, uint32_t first, uint32_t count, void *to);    /* waits */

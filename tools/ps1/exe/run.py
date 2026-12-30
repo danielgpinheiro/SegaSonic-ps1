@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Plays the tests' scripts on the PS1's program in an emulator, without a window or sound, and compares the state's hashes with the
-references of the home version (make test-home). Usage: run.py [--pictures] [--on redux|duckstation] [--ram 2|8] [--jobs N] [--no-build] [SCRIPT ...]
+references of the home version (make test-home). Usage: run.py [--pictures | --paced] [--on redux|duckstation] [--ram 2|8] [--jobs N] [--no-build] [SCRIPT ...]
   redux        the stock PCSX-Redux with OpenBIOS, each run its own instance in build/ps1/run
   duckstation  the workspace's DuckStation without a window, with the SCPH-101's BIOS: one at a time, and only when no other runs
 Exit 0 when all are the same."""
 import argparse
+import contextlib
 import shutil
 import struct
 import subprocess
@@ -23,6 +24,8 @@ EMU = ROOT.parent.parent / "emu"
 RUNS = ROOT / "build/ps1/run"
 REDUX = Path("/Applications/PCSX-Redux.app/Contents/MacOS/PCSX-Redux")
 DUCK = EMU / "duckstation-gh3-headless/duckstation-regtest"
+# two or three play in these: more animations than there is room for, some come late (docs/ps1/STREAMING.md)
+SEVERAL = ("_2p", "_3p", "death")
 HEAD, EVERY = 17, 32    # struct ps1_test_run (test_run.hh)
 
 LUA = """local ffi = require('ffi')
@@ -121,16 +124,30 @@ def check(name, folder, at, expected=None):
     good = done == 1 and apart is None and frames == wanted and frames > 0
     of = len(lines)
     seen = ""
+    if expected == {}:
+        good = good and not missing and not full and (not late or name.endswith(SEVERAL))
     if expected is not None:
         there = [(frame, value) for frame, value in expected.items() if frame // EVERY < 1024 and pictures[frame // EVERY]]
         other = [frame for frame, value in there if pictures[frame // EVERY] != value]
-        good = good and not other and len(there) > 0
+        good = good and not other and (len(there) > 0 or not expected)
         seen = (f"; {len(there) - len(other)} of {len(there)} pictures the same{f' (not {other[:8]})' if other else ''}; a list: median {draw[of // 2]}, 95 % {draw[of * 95 // 100]}, "
                 f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}, missing {missing}, full {full}")
     return good, (f"{frames} of {wanted} frames, {'the same' if apart is None else f'apart at frame {apart}'}; lines a frame: median {lines[of // 2]}, 95 % "
                   f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {most}, over a field {over}{f' ({slow})' if slow else ''}{seen}; disc {sectors} sectors in "
                   f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}; free of the stacks {stack} and {fiber}, heap {heap}"
                   + ("" if good else f"; {said(folder)}"))
+
+
+@contextlib.contextmanager
+def patched(folder, address, word):
+    """a word of the program's data another one, for the images made meanwhile"""
+    exe = folder / "segasonic.exe"
+    kept, place = exe.read_bytes(), address - 0x80010000 + 0x800
+    exe.write_bytes(kept[:place] + struct.pack("<I", word) + kept[place + 4:])
+    try:
+        yield
+    finally:
+        exe.write_bytes(kept)
 
 
 def show(name, frame, folder, at):
@@ -142,14 +159,8 @@ def show(name, frame, folder, at):
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
     names = make.symbols(folder / "segasonic.elf")
-    exe = folder / "segasonic.exe"
-    kept = exe.read_bytes()
-    place = names["ps1_test_show"] - 0x80010000 + 0x800
-    exe.write_bytes(kept[:place] + struct.pack("<I", frame) + kept[place + 4:])
-    try:
+    with patched(folder, names["ps1_test_show"], frame):
         image = disc.test(folder, name, True)
-    finally:
-        exe.write_bytes(kept)
     duckstation(name, image, at, mine, 3000 + frame * 2, 2)
     render.play(name, [(frame, mine / "host.raw")])
     host = np.fromfile(mine / "host.raw", np.uint16)[render.SCREEN:2 * render.SCREEN].reshape(224, 320) & 0x7FFF
@@ -173,6 +184,7 @@ def main():
     asked.add_argument("--no-build", action="store_true")
     asked.add_argument("--keep", action="store_true")
     asked.add_argument("--pictures", action="store_true", help="draw too, and compare the pictures with the host's")
+    asked.add_argument("--paced", action="store_true", help="a frame a field, as it is played: the sprites the disc brings too late are counted")
     asked.add_argument("scripts", nargs="*")
     asked.add_argument("--show", nargs=2, metavar=("SCRIPT", "FRAME"))
     asked = asked.parse_args()
@@ -181,7 +193,8 @@ def main():
     if not asked.no_build:
         make.program("test", asked.ram)
     print(make.said(folder), flush=True)
-    at = make.symbols(folder / "segasonic.elf")["ps1_test"]
+    names_of = make.symbols(folder / "segasonic.elf")
+    at = names_of["ps1_test"]
     if asked.show:
         return show(asked.show[0], int(asked.show[1]), folder, at)
     wrong, mastering = 0, threading.Lock()
@@ -190,15 +203,15 @@ def main():
         mine = RUNS / f"{asked.on}-{name}"
         shutil.rmtree(mine, ignore_errors=True)
         mine.mkdir(parents=True)
-        with mastering:
-            image = disc.test(folder, name, asked.pictures)
+        with mastering, patched(folder, names_of["ps1_test_paced"], int(asked.paced)):
+            image = disc.test(folder, name, asked.pictures or asked.paced)
         frames = struct.unpack_from("<I", (disc.SCRIPTS / f"{name}.ssi").read_bytes(), 4)[0]
         since = time.time()
         try:
-            {"redux": redux, "duckstation": duckstation}[asked.on](name, image, at, mine, 3000 + frames if asked.on == "redux" else (4000 + frames * 2 if asked.pictures else 1500 + frames * 6 // 10), asked.ram)
+            {"redux": redux, "duckstation": duckstation}[asked.on](name, image, at, mine, 3000 + frames * (2 if asked.paced else 1) if asked.on == "redux" else (4000 + frames * 2 if asked.pictures or asked.paced else 1500 + frames * 6 // 10), asked.ram)
         except subprocess.TimeoutExpired:
             return False, f"{name}: out of time; {said(mine)}"
-        good, line = check(name, mine, at, drawn(name, mine) if asked.pictures else None)
+        good, line = check(name, mine, at, drawn(name, mine) if asked.pictures else {} if asked.paced else None)
         if good and not asked.keep:
             shutil.rmtree(mine)
             image.unlink()

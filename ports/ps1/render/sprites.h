@@ -29,7 +29,7 @@ struct sprite_frame
 	uint32_t used;            /* the last frame it was drawn in */
 	uint16_t next;            /* in its chain */
 	uint16_t newer, older;
-	uint8_t pieces;
+	uint8_t pieces, owner;    /* the character it is of, or STORE_CHARACTERS */
 	uint8_t x, y;             /* where what is kept is in the whole frame */
 	uint16_t w, h;
 	struct sprite_piece piece[SPRITE_PIECES];

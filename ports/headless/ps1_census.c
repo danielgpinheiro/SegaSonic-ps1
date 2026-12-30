@@ -17,7 +17,7 @@
 #include <string.h>
 
 #define SLOTS     (1u << 16)
-#define FIELDS    48
+#define FIELDS    49
 #define PER_FRAME 2048
 #define LONGEST   300
 
@@ -26,7 +26,7 @@ static const char *const names[FIELDS] = {
 	"new_prev", "new_60", "win_60", "win_300", "zoomed", "flip_x", "flip_y", "bits8", "indirect", "shadow",
 	"opaque", "outside", "from_ram", "list_top", "tiles", "tiles_60", "tiles_new_60", "cells", "planes", "zoom_planes",
 	"strips_2", "strips_3", "row_select", "windowed", "line_window", "bitmap", "bitmap_words", "text_cells", "blend", "blend_factor",
-	"offsets", "colours_changed", "palettes_changed", "sprite_pixels", "wide", "colour_rows", "bitmap_changed", "sprite_bits"
+	"offsets", "colours_changed", "palettes_changed", "sprite_pixels", "wide", "colour_rows", "bitmap_changed", "sprite_bits", "route"
 };
 
 struct seen { uint64_t key; uint32_t number, bytes, raw; int32_t last; uint16_t in_60, in_300; };
@@ -48,7 +48,7 @@ static uint16_t bitmap_before[0x10000];
 enum { FRAME, STAGE, GAME_MODE_, SYSTEM_MODE_, PLAYERS, LISTED, SHOWN, UNIQUE, UNIQUE_BYTES, RAW_BYTES, NEW_PREV, NEW_60, WIN_60,
 	WIN_300, ZOOMED, FLIP_X, FLIP_Y, BITS8, INDIRECT, SHADOW, OPAQUE_, OUTSIDE, FROM_RAM, LIST_TOP, TILES, TILES_60,
 	TILES_NEW, CELLS, PLANES, ZOOM_PLANES, STRIPS_2, STRIPS_3, ROW_SELECT, WINDOWED, LINE_WINDOW, BITMAP, BITMAP_WORDS,
-	TEXT_CELLS, BLEND, BLEND_FACTOR, OFFSETS, COLOURS, PALETTES, PIXELS, WIDE, COLOUR_ROWS, BITMAP_CHANGED, SPRITE_BITS };
+	TEXT_CELLS, BLEND, BLEND_FACTOR, OFFSETS, COLOURS, PALETTES, PIXELS, WIDE, COLOUR_ROWS, BITMAP_CHANGED, SPRITE_BITS, ROUTE };
 
 /* the bytes of a frame as the PS1 would hold it: its drawn pixels' box, a row a whole number of halfwords */
 static uint32_t trimmed(const struct video_sprite_draw *s)
@@ -261,6 +261,7 @@ static void on_frame_shown(void)
 	video_frame_list(&f);
 	now[FRAME] = (uint32_t)game_frames();
 	now[STAGE] = game->stage;
+	now[ROUTE] = game->scroll_position;
 	now[GAME_MODE_] = game->game_mode;
 	now[SYSTEM_MODE_] = game->system_mode;
 	now[PLAYERS] = game->active_player_count;

@@ -28,6 +28,8 @@ extern "C" {
 extern uint32_t __arena_start[];
 /* run.py --show writes a frame in the image: its picture is left at __arena_start and the run ends */
 volatile uint32_t ps1_test_show = 0xFFFFFFFFu;
+/* and run.py --paced 1 here: a frame a field, as the game is played, and the disc is not waited for */
+volatile uint32_t ps1_test_paced = 0x50414345u;
 }
 
 static bool s_playing;
@@ -45,6 +47,7 @@ bool ps1::testOpen() {
     if (ps1_test.wanted > sizeof ps1_test.lines) stop(0x7E570003u, ps1_test.wanted);
     ps1_test.magic = 0x52545353u;
     s_playing = true;
+    if (ps1_test_paced != 1) gpuWaitForSprites();
     return true;
 }
 
@@ -66,8 +69,34 @@ void ps1::testFrame() {
     ps1_test.frames = frame + 1;
 }
 
+static void over() {
+    using namespace ps1;
+    ps1_test.stack_free = stackFree();
+    ps1_test.fiber_free = fiberStackFree();
+    ps1_test.heap_used = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(psyqo_heap_end()) - reinterpret_cast<uintptr_t>(psyqo_heap_start()));
+    ps1_test.cd_lines = g_cd.lines;
+    ps1_test.cd_sectors = g_cd.sectors;
+    ps1_test.cd_skipped = g_cd.skipped;
+    ps1_test.cd_retried = g_cd.retried;
+    ps1_test.late = render_counts.sprites_late;
+    ps1_test.missing = render_counts.sprites_missing + render_counts.tiles_missing;
+    ps1_test.full = render_counts.packets_full + render_counts.uploads_full + render_counts.list_full + render_counts.cache_full;
+    ps1_test.done = 1;
+    ramsyscall_printf("SEGA TEST done, %u frames\n", static_cast<unsigned>(ps1_test.frames));
+}
+
 bool ps1::testFrames(void (*frame)()) {
     if (!s_playing) return false;
+    if (ps1_test_paced == 1) {
+        if (ps1_test.done) return true;
+        gpuSend(g_gpu->getParity() ^ 1u);
+        s_disc = g_cd.lines;
+        s_from = lines();
+        g_drawLines = 0;
+        frame();
+        if (ps1_test.frames >= ps1_test.wanted) over();
+        return true;
+    }
     for (const uint16_t from = lines(); static_cast<uint16_t>(lines() - from) < 240 && !ps1_test.done;) {
         static uint32_t picture;
         const uint32_t at = g_drawFrame;
@@ -85,19 +114,7 @@ bool ps1::testFrames(void (*frame)()) {
         s_from = lines();
         g_drawLines = 0;
         frame();
-        if (ps1_test.frames < ps1_test.wanted) continue;
-        ps1_test.stack_free = stackFree();
-        ps1_test.fiber_free = fiberStackFree();
-        ps1_test.heap_used = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(psyqo_heap_end()) - reinterpret_cast<uintptr_t>(psyqo_heap_start()));
-        ps1_test.cd_lines = g_cd.lines;
-        ps1_test.cd_sectors = g_cd.sectors;
-        ps1_test.cd_skipped = g_cd.skipped;
-        ps1_test.cd_retried = g_cd.retried;
-        ps1_test.late = render_counts.sprites_late;
-        ps1_test.missing = render_counts.sprites_missing + render_counts.tiles_missing;
-        ps1_test.full = render_counts.packets_full + render_counts.uploads_full + render_counts.list_full + render_counts.cache_full;
-        ps1_test.done = 1;
-        ramsyscall_printf("SEGA TEST done, %u frames\n", static_cast<unsigned>(ps1_test.frames));
+        if (ps1_test.frames >= ps1_test.wanted) over();
     }
     return true;
 }

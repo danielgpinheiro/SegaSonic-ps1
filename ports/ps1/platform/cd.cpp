@@ -34,6 +34,7 @@ namespace {
 
 enum class State : uint8_t { IDLE, SETLOC, SETMODE, READ, READING, PAUSE, PAUSED, SEEK_BACK, SEEKING_BACK };
 constexpr uint32_t kMostSeeksBack = 16;
+constexpr uint32_t kMostParts = 8;
 constexpr uint32_t kPatience = 3 * 15734;    /* lines without a sector: about 3 s */
 
 uint32_t binary(uint32_t bcd) { return (bcd >> 4 & 15u) * 10u + (bcd & 15u); }
@@ -45,7 +46,7 @@ class Read : public psyqo::CDRomDevice::Action<State> {
     volatile uint32_t m_got = 0;
     volatile bool m_ended = false, m_good = false;
 
-    void start(uint32_t lba, uint32_t count, void *to, bool slow) {
+    void start(uint32_t lba, uint32_t count, uint8_t *const *to, uint32_t part, bool slow) {
         registerMe(ps1::g_cdrom);
         setCallback([this](bool good) {
             m_good = good;
@@ -53,7 +54,8 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         });
         m_lba = lba + 150u;
         m_count = count;
-        m_to = static_cast<uint8_t *>(to);
+        m_to = to;
+        m_part = part;
         m_mode = slow ? 0x20 : 0xA0;    /* whole sectors; double speed */
         m_seeks = 0;
         m_abort = m_ended = m_good = false;
@@ -87,7 +89,7 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         psyqo::Kernel::dmaAcquireBarrier();
         const int32_t ahead = static_cast<int32_t>((binary(head[0]) * 60u + binary(head[0] >> 8)) * 75u + binary(head[0] >> 16) - m_lba - m_got);
         if (ahead == 0) {
-            fetch(m_to + m_got * 2048u, 512);
+            fetch(m_to[m_got / m_part] + m_got % m_part * 2048u, 512);
             m_got = m_got + 1;
             if (m_got == m_count) pause(State::PAUSE);
         } else if (ahead > 0) {
@@ -166,16 +168,16 @@ class Read : public psyqo::CDRomDevice::Action<State> {
         drained();
     }
 
-    uint32_t m_lba = 0, m_count = 0, m_seeks = 0;
-    uint8_t *m_to = nullptr;
+    uint32_t m_lba = 0, m_count = 0, m_part = 1, m_seeks = 0;
+    uint8_t *const *m_to = nullptr;
     uint8_t m_mode = 0;
     volatile bool m_abort = false;
 };
 
 Read s_read;
 struct {
-    uint32_t lba, count;
-    void *to;
+    uint32_t lba, count, part;
+    uint8_t *to[kMostParts];
     bool busy, slow, aborting;
     uint32_t failures, got_before, seen, waited;
     uint16_t since;
@@ -188,21 +190,27 @@ void attempt() {
     s_job.waited = 0;
     s_job.since = ps1::lines();
     s_job.aborting = false;
-    s_read.start(s_job.lba, s_job.count, s_job.to, s_job.slow);
+    s_read.start(s_job.lba, s_job.count, s_job.to, s_job.part, s_job.slow);
 }
 
-void startAt(uint32_t lba, uint32_t count, void *to) {
-    psyqo::Kernel::assert(!s_job.busy, "a second read");
+void startAt(uint32_t lba, uint32_t count, uint8_t *const *to, uint32_t part) {
+    ps1::cdFinish();
     ps1::g_cd.reads = ps1::g_cd.reads + 1;
     ps1::g_cd.sectors = ps1::g_cd.sectors + count;
     s_job.lba = lba;
     s_job.count = count;
-    s_job.to = to;
+    s_job.part = part;
+    for (uint32_t i = 0; i * part < count; i++) s_job.to[i] = to[i];
     s_job.busy = true;
     s_job.slow = false;
     s_job.failures = 0;
     s_read.m_got = 0;
     attempt();
+}
+
+void startAt(uint32_t lba, uint32_t count, void *to) {
+    uint8_t *const one = static_cast<uint8_t *>(to);
+    startAt(lba, count, &one, count);
 }
 
 void finish() {
@@ -256,8 +264,18 @@ bool ps1::cdDone() {
 uint32_t ps1::cdArrived() { return s_read.m_got; }
 
 void ps1::cdStart(uint32_t file, uint32_t first, uint32_t count, void *to) {
+    uint8_t *const one = static_cast<uint8_t *>(to);
+    cdStartParts(file, first, count, &one, count);
+}
+
+void ps1::cdStartParts(uint32_t file, uint32_t first, uint32_t count, uint8_t *const *to, uint32_t part) {
     psyqo::Kernel::assert(file < DISC_FILES && s_files[file][1] != 0 && (first + count - 1) * 2048 < s_files[file][1], "not on the disc");
-    startAt(s_files[file][0] + first, count, to);
+    psyqo::Kernel::assert(count <= part * kMostParts, "too many places");
+    startAt(s_files[file][0] + first, count, to, part);
+}
+
+void ps1::cdFinish() {
+    if (s_job.busy) finish();
 }
 
 void ps1::cdRead(uint32_t file, uint32_t first, uint32_t count, void *to) {

@@ -2,15 +2,18 @@
 """The disc's files by stage, and what each stage takes of the PS1's memories against the budgets (PLAN.md section 5): it
 ends with an error when one is over.
 
-build/ps1pack/disc/: a stage's files one after another, as they are read when it starts, then its sprites in the order the
-tests met them, so that what is drawn together lies together:
+build/ps1pack/disc/: a stage's files one after another, as they are read when it starts, then its sprites:
   STAGE_NN.BIN  the stage's code and block (made by the link: ports/ps1)
   TILES_NN.BIN, SOUND_NN.BIN    as tiles.py and sounds.py made them
-  SPR_NN.BIN    "SSPS", the frames, the first one's place in the file, 0, then 16 bytes a frame in the order of their addresses
-                (address | flags << 24, place / 4, packed | 0x8000 raw, x, y, width / 2, height, 2 spare), at a multiple of
-                2048 the frames themselves
+  SPR_NN.BIN    the sprites in blocks of BLOCK bytes (ports/ps1/render/store.c). "SSP2"; the frames, the blocks (2 bytes each); where
+                the first block is in the file; 0. Then 8 bytes a block: where on the route it is wanted (a bit for each 2,048
+                steps), whose it is (0 Sonic, 1 Ray, 2 Mighty, 3 anybody's), 1 when no test met its frames, 2 spare. Then 8
+                bytes a frame, in the order of their addresses: address | flags << 24, block << 16 | place in it / 4. A frame:
+                packed bytes | 0x8000 raw, x, y, width / 2, height, 2 spare, its pixels
+  SPR_13, SPR_14.BIN    the same for the demos in stages 08 and 09: a demo is always the same play, so exactly its frames
   SPR_ALL.BIN   the same with every frame of the game: the way out for one no test met in that stage
 12 is the scenes outside a stage. disc.txt: the files in the disc's order. sizes.txt: the table."""
+import json
 import struct
 import subprocess
 import sys
@@ -30,6 +33,8 @@ import tiles as tile_sets
 ROOT, OUT = program.ROOT, program.OUT
 DISC, CENSUS = OUT / "disc", ROOT / "build/census"
 SETS = 19
+DEMOS = {8: 19, 9: 20}         # the demos' own sets of sprites, by stage (ports/ps1/render/sets.c)
+SPRITE_SETS = SETS + len(DEMOS)
 SECTOR = 2048
 MADE_UP = ("poked", "pokes", "crafted", "dead_", "unspawned", "variants", "test_mode")
 
@@ -39,72 +44,159 @@ STAGE_ROOM = 180 + 40
 TILE_ROOM = 1024 - 280 - 32 - 340 - 80
 TILE_PLAN = 200
 SOUND_ROOM = 508
-SPRITE_ROOM = 700              # of packed sprites in RAM: over it, a stage streams from the disc
+SPRITE_ROOM = 560              # of packed sprites in RAM: over it, a stage streams from the disc
+BLOCK = 10240
 DISC_ROOM = 650 * 1024
 
 
 def met(path):
-    """{set: the keys of the sprites a script shows in it, in the order it met them}"""
-    fields = (CENSUS / "stage_09.fields").read_text().split()
+    """{(set, address, opaque): where on the route} of a census script"""
+    fields = path.with_suffix(".fields").read_text().split()
     frames = np.fromfile(path, np.uint32).reshape(-1, len(fields))
     keys = [line.split() for line in path.with_suffix(".keys").read_text().splitlines()]
+    keys = [(int(key[1], 16), key[5] == "1") for key in keys]
     trace = np.fromfile(path.with_suffix(".trace"), np.uint32)
-    ends = np.flatnonzero(trace == 0xFFFFFFFF)
-    stage, mode = frames[:, fields.index("stage")], frames[:, fields.index("system_mode")]
-    number = np.where(np.isin(mode, (4, 5, 6)), stage, SETS - 1)
-    found = defaultdict(dict)
-    first = 0
-    for frame, end in enumerate(ends[:len(frames)]):
-        listed = found[int(number[frame])]
-        for key in (trace[first:end] & 0xFFFF).tolist():
-            listed.setdefault(key)
-        first = end + 1
-    return {where: [(int(keys[k][1], 16), keys[k][5] == "1") for k in listed] for where, listed in found.items()}
+    ends = np.flatnonzero(trace == 0xFFFFFFFF)[:len(frames)]
+    stage, mode, route = (frames[:len(ends), fields.index(name)] for name in ("stage", "system_mode", "route"))
+    of_set = np.where(np.isin(mode, (4, 5, 6)), stage, SETS - 1)
+    for at, number in DEMOS.items():
+        of_set[np.isin(mode, (4, 5)) & (stage == at)] = number
+    where = of_set.astype(np.int64) << 32 | (route >> 11).astype(np.int64) << 16
+    of = np.searchsorted(ends, np.arange(ends[-1] + 1 if len(ends) else 0))
+    listed = trace[:len(of)]
+    real = listed != 0xFFFFFFFF
+    found = defaultdict(int)
+    for row in np.unique(where[of[real]] | (listed[real] & 0xFFFF).astype(np.int64)).tolist():
+        found[(row >> 32, *keys[row & 0xFFFF])] |= 1 << (row >> 16 & 0xFFFF)
+    return dict(found)
 
 
-def orders():
-    """[a set's sprites, those of the script that shows most first, then what each other adds]"""
+def uses(frames, of):
+    """[{a set's sprites: (where on the route, the characters that always played then)}], and [{an animation: in how many scripts the
+    set showed it}]"""
     paths = [p for p in sorted(CENSUS.glob("*.frames")) if not any(word in p.stem for word in MADE_UP)]
-    by_set = defaultdict(list)
+    sets, unknown = [{} for _ in range(SPRITE_SETS)], set()
+    shown = [defaultdict(int) for _ in range(SPRITE_SETS)]
+
+    def add(where, address, opaque, bins, always):
+        if (address, opaque) not in frames:
+            opaque = False    # (a frame the same both ways is kept as the plain one: the console asks so too)
+        if (address, opaque) not in frames:
+            unknown.add(address)    # (made by no game: a crafted test's)
+            return
+        before = sets[where].get((address, opaque), (0, 7))
+        sets[where][address, opaque] = before[0] | bins, before[1] & always
+
     with ProcessPoolExecutor(6) as pool:
         for found in pool.map(met, paths, chunksize=4):
-            for where, listed in found.items():
-                by_set[where].append(listed)
-    made, more = [], tile_sets.also("sprite")
-    for where in range(SETS):
-        order = {}
-        for listed in sorted(by_set[where], key=len, reverse=True):
-            for key in listed:
-                order.setdefault(key)
-        for key in sorted(more[where]):
-            order.setdefault((key & 0xFFFFFF, bool(key >> 24 & sprites.OPAQUE)))
-        made.append(list(order))
+            for (where, address, opaque), bins in found.items():
+                add(where, address, opaque, bins, 7)
+            for where, row in {(where, of.get(address, address)) for where, address, _ in found}:
+                shown[where][row] += 1
+    for line in Path(__file__).with_name("uses.txt").read_text().splitlines():
+        if not line.startswith("#"):
+            where, key, bins, always = line.split()
+            key = int(key, 16)
+            add(int(where, 16), key & 0xFFFFFF, bool(key >> 24 & sprites.OPAQUE), int(bins, 16), int(always))
+    return sets, shown, unknown
+
+
+def animations():
+    """{address: (sheet, animation)} and {(sheet, animation): its addresses}, of the asset tree's sheets"""
+    of, all_of = {}, defaultdict(list)
+    for path in sorted((ROOT / "assets/sprites").glob("*/*.json")):
+        sheet = json.loads(path.read_text())
+        firsts = sorted(row["first"] for row in sheet.get("rows", [])) or [0]
+        for number, frame in enumerate(sheet["frames"]):
+            address = int(frame["word"], 16)
+            row = sheet["sheet"], max((first for first in firsts if first <= number), default=0)
+            of.setdefault(address, row)
+            all_of[row].append(address)
+    return of, all_of
+
+
+OWNERS = {"sonic": 0, "ray": 1, "mighty": 2}
+ANYBODY = 3
+
+
+def commonness(paths, of):
+    """{an animation: in how many scripts it was shown}"""
+    seen = defaultdict(set)
+    for path in paths:
+        for line in path.with_suffix(".keys").read_text().splitlines():
+            address = int(line.split()[1], 16)
+            seen[of.get(address, address)].add(path.stem)
+    return {row: len(scripts) for row, scripts in seen.items()}
+
+
+def blocks_of(met_here, frames, of, all_of, common):
+    """[(where on the route, whose, 1: no test met them, [keys])]: what is wanted together, together. A character's: the animations
+    shown in the most scripts first (in this set, then in all), the order the console reads them in"""
+    route = 0
+    for bins, _ in met_here.values():
+        route |= bins
+    steps = bin(route).count("1")
+    by_row = defaultdict(int)
+    for (address, _), (bins, _) in met_here.items():
+        by_row[of.get(address, address)] |= bins
+    rows = []
+
+    def add(key, bins, owner, cold):
+        # what comes back again and again may come anywhere
+        if bin(bins).count("1") >= (min(3, steps) if owner != ANYBODY else max(3, steps / 3)):
+            bins = 0xFFFFFFFF
+        size = (frames[key][5] & 0x7FFF) + 11 & ~3
+        often = common.get(of.get(key[0], key[0]), (0, 0)) if owner != ANYBODY else (0, 0)
+        rows.append(((cold, owner, bins != 0xFFFFFFFF, -often[0], -often[1], bins & -bins, bins.bit_length(), str(of.get(key[0], "")), key), bins, size))
+
+    for key, (bins, always) in met_here.items():
+        owner = OWNERS.get(str(of.get(key[0], ("",))[0]).split("/")[0], ANYBODY)
+        add(key, by_row[of.get(key[0], key[0])], owner if owner != ANYBODY and always >> owner & 1 else ANYBODY, 0)
+    for row, bins in by_row.items():
+        for address in dict.fromkeys(all_of.get(row, ())):
+            if (address, False) in met_here or (address, True) in met_here:
+                continue
+            for key in ((address, False), (address, True)):
+                if key in frames:
+                    add(key, bins, OWNERS.get(row[0].split("/")[0], ANYBODY), 1)
+    made, now, room = [], None, 0
+    for (cold, owner, *_, key), bins, size in sorted(rows, key=lambda row: row[0]):
+        if now != (cold, owner) or size > room:
+            made.append([0, owner, cold, []])
+            now, room = (cold, owner), BLOCK
+        made[-1][0] |= bins
+        made[-1][3].append(key)
+        room -= size
     return made
 
 
-def sprite_file(frames, keys, data):
-    """SPR_NN.BIN of those keys; and the keys the game's own table does not have (made by no game: a crafted test's)"""
-    body, places, missing = bytearray(), {}, []
-    for key in keys:
-        if key not in frames:
-            key = key[0], False    # (a frame the same both ways is kept as the plain one: the console asks so too)
-        if key in places:
-            continue
-        if key not in frames:
-            missing.append(key)
-            continue
-        entry = frames[key]
-        size = entry[5] & 0x7FFF
-        places[key] = len(body)
-        body += data[entry[4]:entry[4] + size]
-        body += bytes(-len(body) % 4)
-    start = -(-(16 + 16 * len(places)) // SECTOR) * SECTOR
-    head = bytearray(b"SSPS" + struct.pack("<3I", len(places), start, 0))
+def sprite_file(frames, made, data):
+    """SPR_NN.BIN of those blocks. (One with a frame larger than a block or of one block's list is never read in parts: its blocks are cut anywhere)"""
+    whole = len(made) == 1 or any((frames[key][5] & 0x7FFF) + 8 > BLOCK for _, _, _, keys in made for key in keys)
+    body, places = bytearray(), {}
+    for number, (_, _, _, keys) in enumerate(made):
+        if not whole:
+            body += bytes(number * BLOCK - len(body))
+        for key in keys:
+            _, _, _, _, place, size, x, y, width, height = frames[key]
+            assert width % 2 == 0 and max(x, y, width // 2, height) < 256 and key[0] < 1 << 24
+            places[key] = len(body)
+            body += struct.pack("<H4B2x", size, x, y, width // 2, height) + data[place:place + (size & 0x7FFF)]
+            body += bytes(-len(body) % 4)
+    count = -(-len(body) // BLOCK)
+    table = made if not whole else [(0xFFFFFFFF, ANYBODY, 0, None)] * count
+    start = -(-(16 + 8 * count + 8 * len(places)) // SECTOR) * SECTOR
+    head = bytearray(b"SSP2" + struct.pack("<2H2I", len(places), count, start, 0))
+    for bins, owner, cold, _ in table:
+        head += struct.pack("<I2B2x", bins, owner, cold)
     for key in sorted(places):
-        address, _, _, flags, _, size, x, y, width, height = frames[key]
-        assert width % 2 == 0 and max(x, y, width // 2, height) < 256 and address < 1 << 24
-        head += struct.pack("<2IH4B2x", address | flags << 24, places[key] // 4, size, x, y, width // 2, height)
-    return bytes(head).ljust(start, b"\0") + body, missing
+        head += struct.pack("<2I", key[0] | frames[key][3] << 24, places[key] // BLOCK << 16 | places[key] % BLOCK // 4)
+    return bytes(head).ljust(start, b"\0") + body + bytes(-len(body) % SECTOR)
+
+
+def most_wanted(made, characters):
+    """the blocks a place of the route wants at most: that stretch's and the next one's"""
+    return max(sum(1 for bins, owner, cold, _ in made if not cold and bins >> step & 3 and (owner == ANYBODY or characters >> owner & 1)) for step in range(32))
 
 
 def sections():
@@ -125,10 +217,13 @@ def main():
     for entry in struct.iter_unpack(sprites.ENTRY, raw[8:]):
         frames[entry[0], bool(entry[3] & sprites.OPAQUE)] = entry
     data = (OUT / "sprites.bin").read_bytes()
+    of, all_of = animations()
+    common = commonness([p for p in CENSUS.glob("*.frames") if not any(word in p.stem for word in MADE_UP)], of)
+    sets, shown, unknown = uses(frames, of)
     songs = {int(line.split()[0]): list(map(int, line.split()[1:])) for line in (OUT / "songs.txt").read_text().splitlines()}
     song_bytes = {int(line.split()[0]): int(line.split()[1]) for line in (OUT / "song_sizes.txt").read_text().splitlines()}
     of_stage, code, sizes = sections()
-    lines, disc, over, unknown = [], [], [], set()
+    lines, disc, over = [], [], []
 
     def put(name, made):
         (DISC / name).write_bytes(made)
@@ -136,8 +231,8 @@ def main():
         return len(made)
 
     put("SOUND.BIN", (OUT / "sound_common.bin").read_bytes())
-    lines.append("set       block  code songs  = RAM | tiles VRAM | sound SPU | sprites: frames, packed | read at the start")
-    for number, keys in enumerate(orders()):
+    lines.append("set       block  code songs  = RAM | tiles VRAM | sound SPU | sprites: frames, packed, wanted by 1 and by 3 players | read at the start")
+    for number, met_here in enumerate(sets[:SETS]):
         name = f"{number:02X}"
         tiles_raw = (OUT / f"tiles_{number:02x}.bin").read_bytes()
         tiles = struct.unpack_from("<I", tiles_raw, 4)[0] / 8
@@ -148,18 +243,27 @@ def main():
         ram = (of_stage[number] + own + music) / 1024
         put(f"TILES_{name}.BIN", tiles_raw)
         put(f"SOUND_{name}.BIN", sound)
-        made, missing = sprite_file(frames, keys, data)
-        unknown.update(missing)
-        packed = put(f"SPR_{name}.BIN", made) / 1024
+        if number == SETS - 1:    # (the scenes have no route)
+            met_here = {key: (0xFFFFFFFF, always) for key, (_, always) in met_here.items()}
+        made = blocks_of(met_here, frames, of, all_of, {row: (shown[number].get(row, 0), count) for row, count in common.items()})
+        if any((frames[key][5] & 0x7FFF) + 8 > BLOCK for _, _, _, keys in made for key in keys):    # (all of it in memory: only what is met)
+            made = [block for block in made if not block[2]]
+        file = sprite_file(frames, made, data)
+        packed = put(f"SPR_{name}.BIN", file) / 1024
+        wanted = [max(most_wanted(made, who) for who in some) * BLOCK / 1024 for some in ((1, 2, 4), (7,))]
         for what, value, room in (("RAM", ram, STAGE_ROOM), ("tiles", tiles, TILE_ROOM), ("sound", spu, SOUND_ROOM)):
             if value > room:
                 over.append(f"{name}: {what} {value:.0f} KB of {room}")
         notes = ("  tiles over the plan's 200: takes the reserve" if tiles > TILE_PLAN else "") + ("  streams" if packed > SPRITE_ROOM else "")
         lines.append(f"{'stage ' + name if number < SETS - 1 else 'scenes  '}  {of_stage[number] / 1024:5.0f} {own / 1024:5.0f} {music / 1024:5.0f}  "
-                     f"= {ram:3.0f} | {tiles:10.0f} | {spu:9.0f} | {struct.unpack_from('<I', made, 4)[0]:15}, {packed:6.0f} | "
+                     f"= {ram:3.0f} | {tiles:10.0f} | {spu:9.0f} | {struct.unpack_from('<H', file, 4)[0]:15}, {packed:6.0f}, {wanted[0]:4.0f}, {wanted[1]:4.0f}             | "
                      f"{ram + len(tiles_raw) / 1024 + len(sound) / 1024:6.0f}{notes}")
-    made, _ = sprite_file(frames, sorted(frames), data)
-    put("SPR_ALL.BIN", made)
+    for stage, number in DEMOS.items():
+        size = put(f"SPR_{number:02X}.BIN", sprite_file(frames, [(0xFFFFFFFF, ANYBODY, 0, sorted(sets[number]))], data)) / 1024
+        lines.append(f"demo {stage:02X}: {len(sets[number])} sprites, {size:.0f} KB")
+        if size > SPRITE_ROOM:
+            over.append(f"the demo in stage {stage:02X}: {size:.0f} KB of sprites")
+    put("SPR_ALL.BIN", sprite_file(frames, [(0xFFFFFFFF, ANYBODY, 0, sorted(frames))], data))
     total = sum(-(-size // SECTOR) * SECTOR for _, size in disc) / 1024
     if total > DISC_ROOM:
         over.append(f"the disc: {total:.0f} KB")
@@ -170,7 +274,7 @@ def main():
     (OUT / "sizes.txt").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     if unknown:
-        print("  ", *(f"{address:06X}" for address, _ in sorted(unknown)))
+        print("  ", *(f"{address:06X}" for address in sorted(unknown)))
     return bool(over)
 
 

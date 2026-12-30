@@ -18,6 +18,7 @@
 
 extern "C" {
 #include "../render/render.h"
+#include "../render/store.h"
 #include "console.h"
 #include "game/port.h"
 #include "video/native.h"
@@ -27,12 +28,15 @@ extern uint8_t __arena_start[], __arena_end[];
 
 namespace {
 
-constexpr uint32_t kUnpackBytes = 45056;     /* more than the largest sprite's 43,440 */
-constexpr uint32_t kPacketsLeast = 4096, kPacketsMost = 16384;    /* words */
+constexpr uint32_t kSoundBytes = 40960;      /* of the arena: a stage's songs (tools/ps1/pack/layout.py) */
+constexpr uint32_t kIndexSectors = 12;       /* the most a set's index takes */
+constexpr uint32_t kReadBlocks = 4;          /* in one read while the game goes on */
 
 bool s_loaded;               /* some set is */
 uint32_t s_picture;          /* the one the next list is for */
 bool s_pending;              /* a list is made and not sent */
+uint32_t s_sprites;          /* the file of the set's sprites */
+bool s_reading;              /* some of its blocks */
 
 bool busy() { return (DMA_CTRL[DMA_GPU].CHCR & 0x01000000u) || !(psyqo::Hardware::GPU::Ctrl & (1u << 26)); }
 
@@ -77,32 +81,76 @@ void blackPictures() {
 
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
 
+void blocksFinish() {
+    if (!s_reading) return;
+    ps1::cdFinish();
+    s_reading = false;
+    store_arrived();
+}
+
 void setLoad() {
     if (!render_set_changes(!s_loaded)) return;
     const uint32_t wanted = render_set();
     s_loaded = true;
     s_pending = false;
+    blocksFinish();
     blackPictures();
 
-    const uint32_t room = static_cast<uint32_t>(__arena_end - __arena_start);
     const uint32_t tiles = sectors(ps1::cdFileSize(DISC_TILES(wanted)));
     ps1::cdRead(DISC_TILES(wanted), 0, tiles, __arena_start);
     render_tiles_set(__arena_start, __arena_start + tiles * 2048);
 
-    /* the sprites, as many as there is room for; the lists get what they leave */
-    const uint32_t most = (room - kUnpackBytes - 2 * 4 * kPacketsLeast) / 2048;
-    uint32_t count = sectors(ps1::cdFileSize(DISC_SPR(wanted)));
-    count = count > most ? most : count;
-    ps1::cdRead(DISC_SPR(wanted), 0, count, __arena_start);
-    uint8_t *const after = __arena_start + count * 2048;
-    uint32_t words = (room - count * 2048 - kUnpackBytes) / 8;
-    words = words > kPacketsMost ? kPacketsMost : words;
-    render_memory(reinterpret_cast<uint32_t *>(after + kUnpackBytes), words, after, kUnpackBytes);
-    render_sprites_set(__arena_start, count * 2048);
+    /* The lists, by what the scripts of the tests made and a quarter more; the sprites unpacked in a frame: the largest is 43,440
+       bytes, and the title brings several large ones at once; the packed sprites get the rest, whole or as blocks (store.h) */
+    const uint32_t words = wanted == 5 ? 16384 : wanted == RENDER_SCENES ? 10240 : wanted == 0x11 ? 8192 : 4096;
+    const uint32_t unpack = wanted == RENDER_SCENES ? 98304 : 45056;
+    uint8_t *const end = __arena_end - kSoundBytes;
+    uint8_t *const lists = end - words * 8;
+    render_memory(reinterpret_cast<uint32_t *>(lists), words, lists - unpack, unpack);
+    const uint32_t room = static_cast<uint32_t>(lists - unpack - __arena_start);
+
+    s_sprites = DISC_SPR(render_sprite_set());
+    const uint32_t all = sectors(ps1::cdFileSize(s_sprites)), first = all < kIndexSectors ? all : kIndexSectors;
+    ps1::cdRead(s_sprites, 0, first, __arena_start);
+    const uint32_t index = store_index_bytes(__arena_start);
+    psyqo::Kernel::assert(index <= kIndexSectors * 2048, "the sprites' index");
+    if (all * 2048 <= room) {
+        if (all > first) ps1::cdRead(s_sprites, first, all - first, __arena_start + first * 2048);
+        store_open(__arena_start, __arena_start + index, store_blocks(__arena_start), true);
+    } else {
+        store_open(__arena_start, __arena_start + index, (room - index) / STORE_BLOCK, false);
+    }
+}
+
+void blocksStart(const store_read &read) {
+    const uint32_t left = sectors(ps1::cdFileSize(s_sprites)) - read.sector, count = read.blocks * STORE_SECTORS;
+    ps1::cdStartParts(s_sprites, read.sector, count < left ? count : left, read.to, STORE_SECTORS);
+    s_reading = true;
+}
+
+/* a frame's look at the disc: what was read is there, the next is asked for */
+void blocksFrame() {
+    store_read read;
+    if (s_reading) {
+        psyqo::Kernel::Internal::pumpCallbacks();
+        if (ps1::cdDone()) blocksFinish();
+    }
+    if (!video_state.settings.display_on) {
+        /* nothing is shown: what this place of the stage wants may be waited for */
+        blocksFinish();
+        store_frame(static_cast<uint32_t>(game_frames()), render_route(), render_characters());
+        while (store_next(&read, STORE_READ, true)) {
+            blocksStart(read);
+            blocksFinish();
+        }
+    } else if (!s_reading && store_next(&read, kReadBlocks, false)) {
+        blocksStart(read);
+    }
 }
 
 void shown() {
     setLoad();
+    blocksFrame();
     const uint16_t from = ps1::lines();
     render_picture(static_cast<int>(s_picture), console_bitmap_hidden());
     ps1::g_drawLines = static_cast<uint16_t>(ps1::lines() - from);
@@ -130,6 +178,18 @@ void ps1::gpuStart() {
     game_hooks.sprites_due = render_sprites_due;
     /* 224 of the 240 lines psyqo shows: palettes lie under each picture */
     psyqo::Hardware::GPU::Ctrl = 0x07000000u | 24u | 248u << 10;
+}
+
+/* for the tests: every block there in the frame that asks for it */
+void ps1::gpuWaitForSprites() {
+    store_wait([] {
+        store_read read;
+        blocksFinish();
+        if (store_next(&read, 1, false)) {
+            blocksStart(read);
+            blocksFinish();
+        }
+    });
 }
 
 bool ps1::gpuSend(uint32_t next) {

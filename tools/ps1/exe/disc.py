@@ -13,7 +13,7 @@ MKPSXISO = Path(os.environ.get("MKPSXISO", ROOT.parent.parent / "third_party/mkp
 SETS = 19
 KINDS = ("STAGE", "TILES", "SOUND", "SPR")
 # (a stage's files one after another: read together)
-NAMES = [f"{kind}_{number:02X}.BIN" for number in range(SETS) for kind in KINDS] + ["SOUND.BIN", "SPR_ALL.BIN", "TEST.SSI"]
+NAMES = [f"{kind}_{number:02X}.BIN" for number in range(SETS) for kind in KINDS] + ["SOUND.BIN", "SPR_ALL.BIN", "TEST.SSI", "SPR_13.BIN", "SPR_14.BIN"]
 DATE = "20261230000000"
 SECTOR = 2352
 
@@ -25,7 +25,8 @@ def number(name):
 def header(path):
     """disc_files.h"""
     text = "/* made by tools/ps1/exe/disc.py: the files' numbers */\n#pragma once\n"
-    text += "".join(f"#define DISC_{kind}(set) ((set) * {len(KINDS)}u + {at}u)\n" for at, kind in enumerate(KINDS))
+    text += "".join(f"#define DISC_{kind}(set) ((set) * {len(KINDS)}u + {at}u)\n" for at, kind in enumerate(KINDS[:3]))
+    text += f"#define DISC_SPR(set) ((set) < {SETS}u ? (set) * {len(KINDS)}u + 3u : {number('SPR_13.BIN')}u + (set) - {SETS}u)    /* (the demos') */\n"
     text += f"#define DISC_SOUND_COMMON {number('SOUND.BIN')}u\n#define DISC_SPR_ALL {number('SPR_ALL.BIN')}u\n"
     text += f"#define DISC_TEST_SCRIPT {number('TEST.SSI')}u\n#define DISC_FILES {len(NAMES)}u\n"
     path.parent.mkdir(parents=True, exist_ok=True)

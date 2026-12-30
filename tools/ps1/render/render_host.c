@@ -4,12 +4,16 @@
  *    license:BSD-3-Clause
  *    --ps1-render DATA OUT [EVERY]: DATA is build/ps1pack. Each frame is drawn both ways; OUT gets 32 numbers a frame (render.py names
  *    them). --ps1-render-hashes PATH: a line every 32 frames: the frame, its picture's hash as the console's test build makes it,
- *    whether the display is on. --ps1-render-missing PATH: what the sets lack, a line each: the set, what it is, its number. --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
+ *    whether the display is on. --ps1-render-stream BLOCKS FIELDS: with room for so many blocks of sprites, read with so many fields of
+ *    delay each time. --ps1-render-missing PATH: what the sets lack, a line each: the set, what it is, its number. --ps1-render-uses
+ *    PATH: every sprite asked for: the set, its address | flags << 24, where on the stage's route
+ *    (a bit each 2,048 steps), and which characters always played then (Sonic 1, Ray 2, Mighty 4). --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
  */
 #include "render_host.h"
 
 #include "../../../ports/ps1/render/packets.h"
 #include "../../../ports/ps1/render/render.h"
+#include "../../../ports/ps1/render/store.h"
 #include "gpu_model.h"
 #include "game.h"
 #include "console.h"
@@ -21,15 +25,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define SETS   19u
+
 #define WORDS  16384u
 #define SHOTS  64
 
 static const char *data_path;
 static FILE *output;
 static void (*draw_shown)(void), (*sprites_out)(void);
-static uint8_t *tiles[SETS], *sprites[SETS];
-static uint32_t sprite_bytes[SETS];
+static uint8_t *tiles[RENDER_SPRITE_SETS], *sprites[RENDER_SPRITE_SETS];
+static uint32_t sprite_bytes[RENDER_SPRITE_SETS];
 static uint32_t set = ~0u, picture, every = 1;
 static struct { long frame; const char *path; } shots[SHOTS];
 static int shot_count;
@@ -40,15 +44,36 @@ static uint32_t missing[4096][3], missing_count;
 
 void render_missing(bool sprite, uint32_t which)
 {
+	const uint32_t of = sprite ? set : render_set();
+
 	for (uint32_t i = 0; i < missing_count; i++)
-		if (missing[i][0] == set && missing[i][1] == sprite && missing[i][2] == which)
+		if (missing[i][0] == of && missing[i][1] == sprite && missing[i][2] == which)
 			return;
 	if (missing_count < 4096u)
 	{
-		missing[missing_count][0] = set;
+		missing[missing_count][0] = of;
 		missing[missing_count][1] = sprite;
 		missing[missing_count++][2] = which;
 	}
+}
+
+/* what was asked for, by set and sprite: a bit for each 2,048 steps of the route it was asked for in, and the characters that
+   played every time (all three in a demo, which does not say) */
+static const char *uses_path;
+static struct { uint32_t key, bins; uint8_t set, always; } uses[16384];
+
+void render_used(uint32_t which)
+{
+	uint32_t at = (which * 2654435761u ^ set * 40503u) >> 18;
+
+	while (uses[at].bins && (uses[at].key != which || uses[at].set != set))
+		at = (at + 1u) & 16383u;
+	if (!uses[at].bins)
+		uses[at].always = 7;
+	uses[at].key = which;
+	uses[at].set = (uint8_t)set;
+	uses[at].always &= render_characters();
+	uses[at].bins |= 1u << (game->scroll_position >> 11);
 }
 
 static uint8_t *load(const char *format, uint32_t number, uint32_t *bytes)
@@ -81,6 +106,60 @@ void render_upload_now(const void *from, uint32_t x, uint32_t y, uint32_t w, uin
 	gpu_upload(from, x, y, w, h);
 }
 
+/* --ps1-render-stream: only so many blocks of sprites fit, and a disc gives them: a frame of the game a field, 60 a second */
+static uint32_t stream_slots, stream_seek, stream_left, stream_reads, stream_sectors;
+static uint8_t *stream_memory;
+static struct store_read stream_read;
+
+static void stream_copy(void)
+{
+	for (uint32_t i = 0; i < stream_read.blocks; i++)
+	{
+		const uint32_t at = (stream_read.sector + i * STORE_SECTORS) * 2048u, left = sprite_bytes[set] - at;
+
+		memcpy(stream_read.to[i], sprites[set] + at, left < STORE_BLOCK ? left : STORE_BLOCK);
+	}
+	stream_reads++;
+	stream_sectors += stream_read.blocks * STORE_SECTORS;
+	store_arrived();
+}
+
+static void set_open(void)
+{
+	const uint32_t blocks = store_blocks(sprites[set]), index = store_index_bytes(sprites[set]);
+
+	stream_left = 0;
+	if (!stream_slots || blocks * STORE_BLOCK + index <= stream_slots * STORE_BLOCK)
+	{
+		store_open(sprites[set], sprites[set] + index, blocks, true);
+		return;
+	}
+	/* (the index takes its part of the room) */
+	store_open(sprites[set], stream_memory, stream_slots - (index + STORE_BLOCK - 1u) / STORE_BLOCK, false);
+	store_frame(0, render_route(), render_characters());
+	while (store_next(&stream_read, STORE_READ, true))
+		stream_copy();
+}
+
+static void stream_frame(void)
+{
+	/* (with nothing shown the console waits for the disc) */
+	if (stream_slots && !video_state.settings.display_on)
+	{
+		if (stream_left)
+			stream_copy();
+		stream_left = 0;
+		store_frame((uint32_t)game_frames(), render_route(), render_characters());
+		while (store_next(&stream_read, STORE_READ, true))
+			stream_copy();
+		return;
+	}
+	if (stream_left && --stream_left == 0)
+		stream_copy();
+	if (stream_slots && !stream_left && store_next(&stream_read, 4u, false))
+		stream_left = stream_seek + (stream_read.blocks * STORE_SECTORS * 2u + 4u) / 5u;    /* (150 sectors a second) */
+}
+
 static void set_load(void)
 {
 	static uint8_t work[8192];
@@ -89,14 +168,15 @@ static void set_load(void)
 		return;
 	if (set == ~0u)
 		render_sprites_all(load("%s/disc/SPR_ALL.BIN", 0, NULL));
-	set = render_set();
-	if (!tiles[set])
+	set = render_sprite_set();
+	if (!tiles[render_set()])
+		tiles[render_set()] = load("%s/tiles_%02x.bin", render_set(), NULL);
+	if (!sprites[set])
 	{
-		tiles[set] = load("%s/tiles_%02x.bin", set, NULL);
 		sprites[set] = load("%s/disc/SPR_%02X.BIN", set, &sprite_bytes[set]);
 	}
-	render_tiles_set(tiles[set], work);
-	render_sprites_set(sprites[set], sprite_bytes[set]);
+	render_tiles_set(tiles[render_set()], work);
+	set_open();
 }
 
 static uint32_t apart(int a, int b)
@@ -116,6 +196,7 @@ static void on_shown(void)
 
 	draw_shown();
 	set_load();
+	stream_frame();
 	render_picture((int)picture, console_bitmap_hidden());
 	made = render_taken();
 	for (uint32_t i = 0; i < made->upload_count; i++)
@@ -218,6 +299,19 @@ int render_host_option(int argc, char **argv, int *index)
 		missing_path = argv[++*index];
 		return 1;
 	}
+	if (strcmp(argv[*index], "--ps1-render-uses") == 0 && *index + 1 < argc)
+	{
+		uses_path = argv[++*index];
+		return 1;
+	}
+	if (strcmp(argv[*index], "--ps1-render-stream") == 0 && *index + 2 < argc)
+	{
+		stream_slots = (uint32_t)atoi(argv[*index + 1]);
+		stream_seek = (uint32_t)atoi(argv[*index + 2]);
+		stream_memory = malloc(stream_slots * STORE_BLOCK);
+		*index += 2;
+		return 1;
+	}
 	if (strcmp(argv[*index], "--ps1-render-hashes") == 0 && *index + 1 < argc)
 	{
 		if (!(hashes = fopen(argv[++*index], "w")))
@@ -248,13 +342,15 @@ void render_host_start(void)
 	game_hooks.frame_shown = on_shown;
 	game_hooks.sprites_due = on_sprites_due;
 	render_power_on();
-	render_memory(malloc(2u * WORDS * 4u), WORDS, malloc(45056u), 45056u);
+	render_memory(malloc(2u * WORDS * 4u), WORDS, malloc(98304u), 98304u);
 }
 
 void render_host_end(void)
 {
 	if (output)
 		fclose(output);
+	if (stream_slots)
+		fprintf(stderr, "stream: %u reads, %u sectors\n", (unsigned)stream_reads, (unsigned)stream_sectors);
 	if (hashes)
 		fclose(hashes);
 	if (missing_path)
@@ -263,6 +359,16 @@ void render_host_end(void)
 
 		for (uint32_t i = 0; file && i < missing_count; i++)
 			fprintf(file, "%02X %s %07X\n", (unsigned)missing[i][0], missing[i][1] ? "sprite" : "tile", (unsigned)missing[i][2]);
+		if (file)
+			fclose(file);
+	}
+	if (uses_path)
+	{
+		FILE *file = fopen(uses_path, "w");
+
+		for (uint32_t i = 0; file && i < 16384u; i++)
+			if (uses[i].bins)
+				fprintf(file, "%02X %07X %08X %u\n", (unsigned)uses[i].set, (unsigned)uses[i].key, (unsigned)uses[i].bins, (unsigned)uses[i].always);
 		if (file)
 			fclose(file);
 	}

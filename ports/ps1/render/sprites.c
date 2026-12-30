@@ -8,6 +8,8 @@
  */
 #include "sprites.h"
 
+#include "store.h"
+
 #include "../common/lz4_block.h"
 
 #include <string.h>
@@ -18,20 +20,13 @@
 #define NONE         0xFFFFu
 #define PACKED_RAW   0x8000u
 
-struct packed    /* SPR_NN.BIN's (tools/ps1/pack/layout.py) */
-{
-	uint32_t key, place;
-	uint16_t size;
-	uint8_t x, y, half_width, height, unused[2];
-};
-
 static struct sprite_frame frames[FRAMES];
 static uint16_t chain[CHAINS], newest, oldest, free_frame;
 static uint16_t cells[PAGES][16];    /* by page and row: the cells that are free, a bit a column */
 static uint16_t taken[PAGES][16];    /* and those that are not the sprites' */
 static uint32_t now, unpacked;
-static const uint8_t *file, *file_all;
-static uint32_t file_bytes;
+static uint32_t last_index[STORE_CHARACTERS], last_key[STORE_CHARACTERS];    /* a character's frame drawn last */
+static const uint8_t *file_all;
 static uint8_t *unpack_room;
 static uint32_t unpack_bytes;
 
@@ -104,25 +99,19 @@ void sprites_power_on(void)
 	free_frame = 0;
 	newest = oldest = NONE;
 	now = 0;
-	file = NULL;
 }
 
 void sprites_frame_start(uint32_t frame)
 {
 	now = frame;
 	unpacked = 0;
+	store_frame(frame, render_route(), render_characters());
 }
 
 void sprites_memory(uint8_t *unpack, uint32_t bytes)
 {
 	unpack_room = unpack;
 	unpack_bytes = bytes;
-}
-
-void render_sprites_set(const uint8_t *given, uint32_t bytes)
-{
-	file = given;
-	file_bytes = bytes;
 }
 
 void render_sprites_all(const uint8_t *given)
@@ -226,56 +215,22 @@ static bool slot_make(uint32_t w, uint32_t h, struct sprite_piece *piece)
 	return false;
 }
 
-/* (by address, then flags) */
-static const struct packed *packed_find(const uint8_t *from, uint32_t key)
-{
-	const struct packed *const list = (const struct packed *)(from + 16);
-	uint32_t first = 0, end = *(const uint32_t *)(from + 4);
-
-	while (first < end)
-	{
-		const uint32_t middle = (first + end) / 2u;
-
-		const uint32_t at = list[middle].key;
-
-		if (at == key)
-			return &list[middle];
-		if ((at << 8 | at >> 24) < (key << 8 | key >> 24))
-			first = middle + 1u;
-		else
-			end = middle;
-	}
-	return NULL;
-}
-
-static const struct packed *packed_of(const uint8_t *from, uint32_t address, uint32_t flags)
-{
-	const struct packed *found;
-
-	if (!from)
-		return NULL;
-	found = packed_find(from, address | flags << 24);
-	if (!found && (flags & SPRITE_OPAQUE))
-		found = packed_find(from, address | (flags & ~SPRITE_OPAQUE) << 24);
-	return found;
-}
-
 static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 {
-	const uint8_t *data = file;
-	const struct packed *from = packed_of(data, address, flags);
 	const uint32_t bits8 = flags & SPRITE_BITS8, piece_width = bits8 ? PIECE_HALVES * 2u : PIECE_HALVES * 4u;
+	const struct store_frame *from = NULL;
 	const uint8_t *pixels;
 	uint32_t w, h, stride, index, size;
 	struct sprite_frame *frame;
+	const int where = store_find(address, flags, &from);
 
-	/* (one that is past what there is of the file is not here either) */
-	if (!from || ((const uint32_t *)data)[2] + from->place * 4u + (from->size & ~PACKED_RAW) > file_bytes)
+	if (where == STORE_COMES)
+		return NULL;
+	if (where == STORE_NOT)
 	{
 		render_counts.sprites_missing++;
 		render_missing(true, address | flags << 24);
-		data = file_all;
-		if (!(from = packed_of(data, address, flags)))
+		if (!file_all || !(from = store_find_in(file_all, address, flags)))
 			return NULL;
 	}
 	w = from->half_width * 2u;
@@ -299,6 +254,7 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	frame->key = address | flags << 24;
 	frame->used = now;
 	frame->pieces = 0;
+	frame->owner = (uint8_t)store_owner();
 	frame->x = from->x;
 	frame->y = from->y;
 	frame->w = (uint16_t)w;
@@ -309,7 +265,7 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	if (!w)
 		return frame;
 
-	pixels = data + ((const uint32_t *)data)[2] + from->place * 4u;
+	pixels = (const uint8_t *)(from + 1);
 	if (!(from->size & PACKED_RAW))
 	{
 		uint8_t *const to = unpack_room + unpacked;
@@ -354,24 +310,51 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	return frame;
 }
 
+static const struct sprite_frame *used(uint32_t index)
+{
+	if (newest != index)
+	{
+		unlink_age(index);
+		link_newest(index);
+	}
+	frames[index].used = now;
+	return &frames[index];
+}
+
+static const struct sprite_frame *shown(uint32_t index)
+{
+	const uint32_t owner = frames[index].owner;
+
+	if (owner < STORE_CHARACTERS)
+	{
+		last_index[owner] = index;
+		last_key[owner] = frames[index].key;
+	}
+	return used(index);
+}
+
 const struct sprite_frame *sprite_frame_get(uint32_t address, uint32_t flags, bool soon)
 {
 	const uint32_t key = address | flags << 24;
 	const struct sprite_frame *made;
 
+#ifdef RENDER_HOST
+	render_used(key);
+#endif
 	for (uint32_t index = chain[chain_of(key)]; index != NONE; index = frames[index].next)
 		if (frames[index].key == key)
 		{
-			if (newest != index)
-			{
-				unlink_age(index);
-				link_newest(index);
-			}
-			frames[index].used = now;
-			return &frames[index];
+			return soon ? used(index) : shown(index);
 		}
 	made = frame_load(address, flags);
 	if (!made && !soon)
+	{
+		const uint32_t owner = store_owner();
+
+		/* A character is never gone while its frame is read: the one before stays for so long */
 		render_counts.sprites_late++;
-	return made;
+		if (owner < STORE_CHARACTERS && last_key[owner] && frames[last_index[owner]].key == last_key[owner] && !((last_key[owner] >> 24 ^ flags) & SPRITE_BITS8))
+			return shown(last_index[owner]);
+	}
+	return made && !soon ? shown((uint32_t)(made - frames)) : made;
 }
