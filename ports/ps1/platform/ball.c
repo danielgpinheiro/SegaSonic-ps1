@@ -5,7 +5,8 @@
  */
 #include "ball.h"
 
-enum { STICK_FULL = 110 };    /* a worn stick does not reach 127 */
+/* A DualShock's reaches 109 to one side when it is new, and a worn one less (psx-spx, "Analog Joypad Range") */
+enum { STICK_FULL = 100 };
 enum { MOUSE_MOST = 100 };    /* counts a frame: far over any top speed, and the game's squares stay within 32 bits */
 
 uint32_t ball_root(uint32_t of)
@@ -51,7 +52,8 @@ void ball_cross(struct ball *ball, int x, int y, int most, int roll[2])
 	roll[1] += y * counts;
 }
 
-/* none within the dead zone, then in proportion */
+/* none within the dead zone, then the player's speed in proportion: the game takes the counts' square, so they go by the root. (In
+   proportion themselves, a stick pushed half way was a quarter of the speed) */
 void ball_stick(int x, int y, int most, int dead_percent, int roll[2])
 {
 	const int lean = (int)ball_root((uint32_t)(x * x + y * y)), dead = 127 * dead_percent / 100;
@@ -59,10 +61,11 @@ void ball_stick(int x, int y, int most, int dead_percent, int roll[2])
 
 	if (lean > dead)
 	{
-		const int counts = ((lean < full ? lean : full) - dead) * most;
+		const uint32_t whole = (uint32_t)(most * most) << 16, part = (uint32_t)((lean < full ? lean : full) - dead);
+		const int counts = (int)ball_root(whole / (uint32_t)(full - dead) * part);    /* in 1/256 */
 
-		roll[0] += divided(x * counts, (full - dead) * lean);
-		roll[1] += divided(y * counts, (full - dead) * lean);
+		roll[0] += divided(x * counts, 256 * lean);
+		roll[1] += divided(y * counts, 256 * lean);
 	}
 }
 

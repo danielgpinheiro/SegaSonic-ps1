@@ -97,6 +97,7 @@ Told now(uint32_t port, uint32_t sector, uint8_t *data, bool write) {
 /* ---- what is kept ---- */
 
 constexpr uint16_t kVersion = 2;
+constexpr uint32_t kFeel = 1;
 
 struct Kept {
     uint8_t game[GAME_SAVED_BYTES];
@@ -109,7 +110,8 @@ struct Copy {
     char magic[4];
     uint16_t version, bytes;
     uint32_t count;     /* one more each time it is written */
-    uint32_t spare[4];
+    uint32_t feel;      /* kFeel, or 0 from before: its stick's dead zone may be the PC's 15 % */
+    uint32_t spare[3];
     uint32_t crc;       /* of all before it and the rest */
     Kept kept;
 };
@@ -280,6 +282,7 @@ void begin(Job job) {
     __builtin_memcpy(copy.magic, "SSON", 4);
     copy.version = kVersion;
     copy.bytes = sizeof(Kept);
+    copy.feel = kFeel;
     copy.count = job == Job::SAVE ? s_is.count + 1 : 1;
     gather(copy.kept);
     copy.crc = crcOf(copy);
@@ -448,7 +451,10 @@ void ps1::cardLoad() {
     if (!s_open) return;
     lookAgain();
     makeMine();
-    if (s_is.known) giveBack(s_out.copy.kept);
+    if (s_is.known) {
+        if (!s_out.copy.feel && s_out.copy.kept.stick_dead_zone == 15) s_out.copy.kept.stick_dead_zone = static_cast<int16_t>(console_window_settings.stick_dead_zone);
+        giveBack(s_out.copy.kept);
+    }
 }
 
 /* what is worth it is looked at each half second, and is written once it has stayed the same for as long: what OPTIONS changes has its

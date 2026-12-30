@@ -7,7 +7,7 @@ By script, the median frame has at most 0.4 % of far pixels, and 95 % of the fra
 |---|---|---|
 | Mixing by halves | the arcade mixes by eighths, the PS1 by a half (or adds a quarter): the game's 3/8 and 5/8 become 1/2 | water, glass and lights a little lighter or darker. In the ice stages up to 60 % of the pixels are a step or two off, few are far |
 | Black | the PS1 does not draw a colour of 0 | black inside a sprite or tile is the darkest blue, one step of 31 |
-| Scaled sprites and zoomed planes | a quad's corners have whole texels | at some sizes a row or column of texels is one pixel off. It depends on where the sprite lies in VRAM |
+| Scaled sprites and zoomed planes | a quad's corners have whole texels | at some sizes a row or column of texels is one pixel off. It depends on where the sprite lies in VRAM. Never what lies beside it there: `strays` in `render.py` counts such pixels, and has to be 0 |
 | Sprites that erase others, during mixing | the mask bit is asked for by both | the edge of such a sprite is not mixed |
 | The title's first frame | its sprites are asked for when they must already show | not all of it for a frame (phase 5) |
 

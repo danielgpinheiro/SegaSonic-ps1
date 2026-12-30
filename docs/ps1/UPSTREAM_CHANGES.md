@@ -11,6 +11,7 @@ Base `b11d694`. Everything else of the port is in files of its own.
 | `console/console.c`, `console.h` | `SEGASONIC_PS1` leaves WIDE out; `console_bitmap_hidden`, taken out of `console_draw_frame` | the PS1 has no wide picture (and WIDE is the only code with doubles); its renderer asks whether the bitmap shows |
 | `console/console.c` (`CONTROLS_WAITING_TEXT`) | the PS1 says PRESS A BUTTON, as the Switch does | it has no keyboard |
 | `console/console.c`, `console.h` | `console_ps1_lines` (off unless the PS1's program sets it): no MULTIPLAYER, EXIT, OPTIONS > VIDEO; `console_out_of_game`, `console_title_shown` | the PS1 has none of them; the memory card is written outside the stages; the version is drawn on the title |
+| `console/console.c` (`DEAD_ZONE_AT_FIRST`) | the stick's dead zone is 30 % at first on the PS1, 15 % elsewhere as it was | a DualShock's stick rests further from the middle (`CONTROLS.md`) |
 | `console/console.c`, `console.h` | `OPTION_VIBRATION` and the setting `vibration` (on at first), a line of the PS1's OPTIONS only | the DualShock's motors; the game never reads it |
 | `runtime/src/video_draw.c`, `runtime/include/video/picture.h` | `picture_leave_out_sprites` | the image comparer |
 | `runtime/include/game/platform.h`, `runtime/src/tables.c`, `src/stage/camera.c` (`start_stage_view`), `src/scenes/title.c` | `platform_stage_start`: a stage's (or the title's) data are about to be read; does nothing on the PC | the PS1 has one stage's data in memory |

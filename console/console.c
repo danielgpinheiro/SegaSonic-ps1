@@ -628,8 +628,15 @@ static bool video_open;    /* the VIDEO page is on screen, in OPTIONS' place */
 #define WINDOW_SCALE_MOST   6
 #define VOLUME_MOST         10
 
+/* the stick's travel that rolls nothing, in percent */
+#ifdef SEGASONIC_PS1
+#define DEAD_ZONE_AT_FIRST 30    /* a DualShock's rests up to 38 of 127 from the middle (docs/ps1/CONTROLS.md) */
+#else
+#define DEAD_ZONE_AT_FIRST 15
+#endif
+
 console_window console_window_settings = { .window_scale = 3, .wide = CONSOLE_WIDE_OFF, .vsync = true, .volume = 5,
-	.title_music = 0x01, .continues = 3, .stick_roll = 30, .stick_dead_zone = 15, .key_roll = 30, .mouse_speed = 0.35, .ball_rolls_on = true,
+	.title_music = 0x01, .continues = 3, .stick_roll = 30, .stick_dead_zone = DEAD_ZONE_AT_FIRST, .key_roll = 30, .mouse_speed = 0.35, .ball_rolls_on = true,
 	.ball_drag = 0.98, .ball_friction = 0.3,
 #ifdef SEGASONIC_PS1
 	.vibration = true,
@@ -1819,7 +1826,7 @@ static void change_trackball(int line, int step)
 static void trackball_defaults(void)
 {
 	console_window_settings.stick_roll = 30;
-	console_window_settings.stick_dead_zone = 15;
+	console_window_settings.stick_dead_zone = DEAD_ZONE_AT_FIRST;
 	console_window_settings.key_roll = 30;
 	console_window_settings.mouse_speed = 0.35;
 	console_window_settings.ball_rolls_on = true;

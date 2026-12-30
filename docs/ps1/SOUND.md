@@ -18,6 +18,8 @@ upstream's and is not changed. What is under it is new: `ports/ps1/sound/layer.c
 
 - When a set changes, a song that the new one lacks stops. On the PC it would go on into the next scene for some frames; the arcade's
   display is off then.
+- The notes such a song had on are let go (`sound_music_ends`): the program goes on in the load, but nothing would end them, and the last
+  ones sounded until the game went on. The program is not told, so its events stay the PC's. SOUND TEST's songs that are read first: the same.
 - An effect that is still sounding when its set leaves is cut ("tails" in the layer's counts).
 - **The pause** holds the timer and the voices' pitches: all goes on from there. EXIT starts the program afresh.
 - A sound that is asked for in a stage whose set lacks it is silent and is counted ("missing").
@@ -52,6 +54,7 @@ program's own, by levels: they are among the events that are compared.
 | Check | What | Result |
 |---|---|---|
 | `tools/ps1/sound/compare.py` | on the host, each note, pitch, level and end the program asks for, against the PC's; and how loud both are in bands | the same events in every script |
+| `tools/ps1/sound/loads.py` | 1.5 s of waiting at each set, as a load: no note of a cut song still sounds at its end | 184 such loads, none (135 without the rule) |
 | `tools/ps1/exe/run.py` | the same events from the console's program in an emulator, against the host's | every script it runs; `make test-ps1` |
 | `tools/ps1/sound/songs.py` | each line of SOUND TEST alone for five minutes, against the PC's program: every song the game has (04 to 11) is in one of them | 10 of 10 the same, nothing missing; 7 come round and still play at the end, 3 end where the PC's do |
 | `run.py --pause` | the events after a pause are those of a play without it | the same |

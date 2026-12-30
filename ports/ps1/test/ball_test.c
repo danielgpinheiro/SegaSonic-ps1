@@ -53,16 +53,28 @@ static void cross(void)
 
 static void stick(void)
 {
+	/* where the sticks of psx-spx's DualShocks rest, at their worst: the SCPH-1200's and the SCPH-110's */
+	static const int rests[][2] = { { 0x6C - 128, 0x75 - 128 }, { 0x8A - 128, 0x79 - 128 }, { 0x9F - 128, 0x96 - 128 }, { 0x9F - 128, 0x70 - 128 } };
+
+	for (int i = 0; i < 4; i++)
+	{
+		int roll[2] = { 0, 0 };
+
+		ball_stick(rests[i][0], rests[i][1], 36, 30, roll);
+		CHECK(!roll[0] && !roll[1]);
+	}
 	for (int most = 0; most <= 99; most += 9)
 		for (int dead = 0; dead <= 99; dead += 9)
 			for (int x = -128; x <= 127; x++)
 				for (int y = -128; y <= 127; y++)
 				{
-					const double lean = floor(hypot(x, y)), none = 127 * dead / 100, full = none < 110 ? 110 : none + 1;
-					const double counts = lean > none ? (fmin(lean, full) - none) / (full - none) * most : 0;
+					const double lean = floor(hypot(x, y)), none = 127 * dead / 100, full = none < 100 ? 100 : none + 1;
+					const double counts = lean > none ? sqrt((fmin(lean, full) - none) / (full - none)) * most : 0;
 					int roll[2] = { 0, 0 };
 
 					ball_stick(x, y, most, dead, roll);
+					if (most == 36 && dead == 27 && lean >= 109)    /* (an SCPH-1200 to its right) */
+						CHECK(lround(hypot(roll[0], roll[1])) >= 35);
 					if (lean <= none)
 						CHECK(!roll[0] && !roll[1]);
 					else

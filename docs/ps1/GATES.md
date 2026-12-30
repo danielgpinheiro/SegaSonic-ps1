@@ -51,6 +51,18 @@ The code and the state are over the plan's first budgets, and the reserve is use
 - **Loading picture and memory card icon** from the pictures you gave. They stay in `art/`, which git does not take: they show the game's characters. A clone
   without `art/` gets turning dots and a ring instead. A game saved before keeps the icon it was saved with until it is saved again.
 
+## Your console test of 2026-12-30
+
+| You found | It was | Now |
+|---|---|---|
+| Eggman's lettering unreadable | the build made the English lines twice, and the second time their black outline became white | made once; the build stops if the outline is not there |
+| the last note goes on in a load | a song that the next set lacks was cut, its notes never let go | they are let go; checked over 184 loads |
+| lines on sprites in cutscenes | a scaled sprite could show the column or row beside it in VRAM | it cannot; counted on every frame of the 105 scripts: 0 |
+| the buttons a little late | the pads were read right after the logic had run, a field too soon; and the cross took 0.2 s to its top speed | a field less from press to picture; 0.07 s |
+| TRACKBALL's numbers for a DualShock | they were the PC's | dead zone 30 %, all the speed a little before the edge, speed in proportion to the lean (`CONTROLS.md`) |
+
+**For you**: does it feel right now, with the cross and with the stick (the pad's ANALOG light on)?
+
 ## Gate 6: a real game from the disc
 
 - By a scripted pad on the release: title, menu, player select, stages to the end, the count of CONTINUE?, a continue, game over, the ranking, and a new
