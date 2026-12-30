@@ -28,6 +28,7 @@ struct packed    /* SPR_NN.BIN's (tools/ps1/pack/layout.py) */
 static struct sprite_frame frames[FRAMES];
 static uint16_t chain[CHAINS], newest, oldest, free_frame;
 static uint16_t cells[PAGES][16];    /* by page and row: the cells that are free, a bit a column */
+static uint16_t taken[PAGES][16];    /* and those that are not the sprites' */
 static uint32_t now, unpacked;
 static const uint8_t *file, *file_all;
 static uint32_t unpack_room[UNPACK_ROOM / 4u];
@@ -90,6 +91,7 @@ static void frame_free(uint32_t index)
 void sprites_power_on(void)
 {
 	memset(cells, 0, sizeof cells);
+	memset(taken, 0xFF, sizeof taken);
 	for (uint32_t i = 0; i < CHAINS; i++)
 		chain[i] = NONE;
 	for (uint32_t i = 0; i < FRAMES; i++)
@@ -131,9 +133,14 @@ void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take
 
 			if (!take)
 			{
-				cells[page][row & 15u] |= bit;
+				/* (it may have been the sprites' all the time) */
+				cells[page][row & 15u] |= taken[page][row & 15u] & bit;
+				taken[page][row & 15u] &= (uint16_t)~bit;
 				continue;
 			}
+			if (taken[page][row & 15u] & bit)
+				continue;
+			taken[page][row & 15u] |= bit;
 			if (!(cells[page][row & 15u] & bit))
 				for (uint32_t i = 0; i < FRAMES; i++)
 					for (uint32_t p = 0; frames[i].key && p < frames[i].pieces; p++)

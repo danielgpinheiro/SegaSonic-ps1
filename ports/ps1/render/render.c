@@ -40,7 +40,7 @@
 
 #define LEVELS          (2 * VIDEO_MIX_LAYERS + 1)
 #define SPRITES_MOST    256u
-#define CLIPS_MOST      16u
+#define CLIPS_MOST      32u
 #define REGIONS_MOST    256u
 
 struct render_counts render_counts;
@@ -61,7 +61,7 @@ static struct
 	uint32_t asked_count;
 	uint8_t holds[PALETTES];                  /* how the one in VRAM was made: the slot's number then, 0 not at all */
 	uint8_t taken[PALETTES];                  /* by this frame, 0 or the slot + 1 */
-	struct { uint8_t made; bool clear, shadow; const int *offsets; } slot[SLOTS];
+	struct { uint8_t made; bool clear, shadow, stencil; const int *offsets; } slot[SLOTS];
 	uint32_t slots;
 	uint8_t set_number[3];
 	uint8_t last_number;
@@ -101,9 +101,10 @@ static uint32_t lit(uint32_t colour, const int *offsets)
 
 /* The slot of a set of colour offsets. 'clear': its colours come without bit 15, which a layer over them looks for.
    'shadow': so too, and the last two pens are the black that halves what is there when it is drawn mixed */
+#define STENCIL 0xFFu
 static uint32_t slot_for(uint32_t set, bool clear, bool shadow)
 {
-	const uint8_t made_as = (uint8_t)(palettes.set_number[set] << 2 | shadow << 1 | clear);
+	const uint8_t made_as = set == STENCIL ? STENCIL : (uint8_t)(palettes.set_number[set] << 2 | shadow << 1 | clear);
 	uint32_t slot = 0;
 
 	while (slot < palettes.slots && palettes.slot[slot].made != made_as)
@@ -119,7 +120,8 @@ static uint32_t slot_for(uint32_t set, bool clear, bool shadow)
 		palettes.slot[slot].made = made_as;
 		palettes.slot[slot].clear = clear;
 		palettes.slot[slot].shadow = shadow;
-		palettes.slot[slot].offsets = palettes.set_number[set] == palettes.set_number[NO_OFFSETS] ? NULL : palettes.offsets[set];
+		palettes.slot[slot].stencil = set == STENCIL;
+		palettes.slot[slot].offsets = set == STENCIL || palettes.set_number[set] == palettes.set_number[NO_OFFSETS] ? NULL : palettes.offsets[set];
 	}
 	return slot;
 }
@@ -178,6 +180,13 @@ uint32_t palette_for(uint32_t slot, uint32_t number)
 	}
 	if (palettes.slot[slot].shadow)
 		to[10] = 0x80008000u;
+	if (palettes.slot[slot].stencil)
+	{
+		/* (added to what is there it changes nothing but bit 15) */
+		to[3] = 0x80000000u;
+		for (uint32_t i = 1; i < 8u; i++)
+			to[3u + i] = 0x80008000u;
+	}
 	return given;
 }
 
@@ -227,7 +236,7 @@ static void palettes_start(void)
 		else if (palettes.set_number[set] == palettes.set_number[NO_OFFSETS] || (set == 1u && palettes.set_number[1] == palettes.set_number[0])
 			|| memcmp(offsets, palettes.offsets[set], sizeof offsets) != 0)
 		{
-			if (++palettes.last_number == 64u)
+			if (++palettes.last_number == 63u)
 			{
 				memset(palettes.holds, 0, sizeof palettes.holds);
 				palettes.last_number = 2;
@@ -321,6 +330,9 @@ static struct
 		uint16_t palette_base;
 	} group[16];
 	uint32_t group_shift, group_mask, sprite_bits;
+	bool blends;                              /* some layer does */
+	bool erasing;                             /* bit 15 says where sprites of 'erasing_level' may not be: nothing else has it */
+	uint32_t erasing_level;
 	struct strand levels[LEVELS];             /* 2n: layer n, 2n - 1: the sprites right over it */
 } mix;
 
@@ -368,6 +380,7 @@ static bool under_blends(int place, uint32_t bit, uint32_t groups)
 
 static void find_blends(void)
 {
+	mix.blends = false;
 	for (int place = 0; place < mix.count; place++)
 	{
 		struct layer *const layer = &mix.layers[place];
@@ -382,11 +395,18 @@ static void find_blends(void)
 				any |= mix.group[group].level > place && (layer->blend_groups >> group & 1u);
 		if (!any)
 			layer->blend_layers = 0;
+		mix.blends |= any;
 	}
+}
+
+static void find_slots(void)
+{
+	const struct video_mixer *const mixer = &video_state.mixer;
+
 	for (int place = 0; place < mix.count; place++)
 	{
 		struct layer *const layer = &mix.layers[place];
-		bool clear = !under_blends(place, 1u << layer->index, 0xFFFFu);
+		bool clear = mix.erasing || !under_blends(place, 1u << layer->index, 0xFFFFu);
 
 		if (clear && layer->blend_layers)
 		{
@@ -395,6 +415,9 @@ static void find_blends(void)
 		}
 		layer->slot = (uint8_t)slot_for(layer->set, clear, false);
 	}
+	for (uint32_t group = 0; group <= mix.group_mask; group++)
+		mix.group[group].slot = (uint8_t)slot_for(offsets_of(mixer->offset_layer[6], mixer->sprites.offset_flag),
+			(mix.erasing && mix.group[group].level != mix.erasing_level) || !under_blends(mix.group[group].level, 1u << VIDEO_MIX_SPRITES, 1u << group), false);
 }
 
 static void find_order(bool bitmap_hidden)
@@ -452,9 +475,6 @@ static void find_order(bool bitmap_hidden)
 		mix.group[group].palette_base = (uint16_t)((mixer->sprites.palette_source != 3 ? mixing->palette_base : mixer->sprites.palette_base) << 2);
 	}
 	find_blends();
-	for (uint32_t group = 0; group <= mix.group_mask; group++)
-		mix.group[group].slot = (uint8_t)slot_for(offsets_of(mixer->offset_layer[6], mixer->sprites.offset_flag),
-			!under_blends(mix.group[group].level, 1u << VIDEO_MIX_SPRITES, 1u << group), false);
 	for (int level = 0; level < 2 * mix.count; level++)
 		strand_start(&mix.levels[level]);
 }
@@ -1088,6 +1108,7 @@ struct sprite
 	uint8_t flags;            /* SPRITE_ */
 	uint8_t flip;             /* bit 0: left to right, bit 1: top to bottom */
 	uint8_t clip;
+	bool erases;              /* of an earlier one of a higher priority nothing is left where this one is (find_erased) */
 };
 
 static struct sprite_list
@@ -1098,13 +1119,13 @@ static struct sprite_list
 } lists[2];
 static uint32_t shown;    /* the list the next picture shows; the other went out last */
 
-static void take_sprite(struct sprite_list *list, const union video_list_entry *entry, int x_offset, int y_offset)
+static void take_sprite(struct sprite_list *list, const union video_list_entry *entry, uint32_t clip_now, int x_offset, int y_offset)
 {
 	const uint32_t flags = entry->control;
 	const uint32_t h = entry->height & 0x3FFu, w = entry->width & 0x3FFu;
 	const bool bits8 = flags & 0x200u;
 	struct sprite *const sprite = &list->sprite[list->count];
-	const struct region *const clip = &list->clip[list->clips - 1u];
+	const struct region *const clip = &list->clip[clip_now];
 	const uint32_t source_words = bits8 ? entry->source_size & 0x3Fu : entry->source_size >> 1 & 0x3Fu;
 	int x, y;
 
@@ -1150,7 +1171,8 @@ static void take_sprite(struct sprite_list *list, const union video_list_entry *
 	sprite->colour = (uint16_t)(entry->palette & (bits8 ? 0x7F00u : 0x7FF0u));
 	sprite->flags = (uint8_t)((bits8 ? SPRITE_BITS8 : 0u) | (flags & 0x100u ? SPRITE_OPAQUE : 0u));
 	sprite->flip = (uint8_t)(flags >> 6 & 3u);
-	sprite->clip = (uint8_t)(list->clips - 1u);
+	sprite->clip = (uint8_t)clip_now;
+	sprite->erases = false;
 }
 
 /* (as video_sprite_list_draws, runtime/src/video_lists.c) */
@@ -1158,7 +1180,7 @@ void render_sprites_due(void)
 {
 	struct sprite_list *const list = &lists[shown];
 	int x_offset = 0, y_offset = 0;
-	uint32_t number = 0;
+	uint32_t number = 0, clip_now = 0;
 
 	shown ^= 1u;
 	video_state.sprites_shown = video_state.settings.sprites;
@@ -1178,7 +1200,7 @@ void render_sprites_due(void)
 		switch (command >> 14)
 		{
 			case 0:
-				take_sprite(list, entry, x_offset, y_offset);
+				take_sprite(list, entry, clip_now, x_offset, y_offset);
 				number += (command & 0x3000u) == 0x3000u ? 3u : 1u;
 				break;
 			case 1:
@@ -1191,9 +1213,15 @@ void render_sprites_due(void)
 					clip.y0 = clip.y0 < 0 ? 0 : clip.y0;
 					clip.x1 = clip.x1 > RENDER_WIDTH ? RENDER_WIDTH : clip.x1;
 					clip.y1 = clip.y1 > RENDER_HEIGHT ? RENDER_HEIGHT : clip.y1;
-					if (list->clips == CLIPS_MOST)
+					for (clip_now = 0; clip_now < list->clips; clip_now++)
+						if (memcmp(&list->clip[clip_now], &clip, sizeof clip) == 0)
+							break;
+					if (clip_now == CLIPS_MOST)
+					{
 						render_counts.clips_full++;
-					else
+						clip_now = 0;
+					}
+					else if (clip_now == list->clips)
 						list->clip[list->clips++] = clip;
 				}
 				if ((command & 0x2000u) && signed_bits(entry->word[7], 12u) >= signed_bits(entry->word[6], 12u)
@@ -1222,79 +1250,258 @@ static int scaled(uint32_t at, uint32_t screen, uint32_t source)
 }
 
 /* The arcade puts the sprites one over the other whatever their groups: a later one of a lower priority leaves nothing of
-   an earlier one of a higher where both are. Here that is seen to when they are one frame at one place, as the game does
-   it (the ice pillars) */
-static bool sprite_replaced(const struct sprite_list *list, const struct sprite *sprite)
-{
-	const struct sprite *const next = sprite + 1;
+   an earlier one of a higher where both are. The game uses it: in the desert a sprite under everything cuts a dune, and a
+   pillar of the ice is sent twice, the second time from some line down and under the floor. That one is a shorter
+   sprite here (sprite_seen). For the others, the highest level where it happens is drawn from the last sprite to the first,
+   only where there is no bit 15 yet; its own sprites leave it, and those of a lower priority put it where they are and
+   change nothing else (draw_erased). Nothing under them may have bit 15 then, so it cannot be done while a layer blends */
+#define TWINS_APART 4u    /* how many places after the first the second one is looked for */
 
-	return next < list->sprite + list->count && next->address == sprite->address && next->x == sprite->x && next->y == sprite->y
-		&& next->w == sprite->w && next->h == sprite->h && next->flags == sprite->flags && next->flip == sprite->flip && next->clip == sprite->clip;
+static uint32_t group_of(const struct sprite *sprite)
+{
+	return (uint32_t)(sprite->colour | 0x8000u) >> mix.group_shift & mix.group_mask;
 }
 
-static void draw_sprite(const struct sprite_list *list, const struct sprite *sprite, uint32_t picture_y)
+static bool sprites_twin(const struct sprite_list *list, const struct sprite *one, const struct sprite *other)
 {
-	const uint32_t group = (uint32_t)(sprite->colour | 0x8000u) >> mix.group_shift & mix.group_mask;
-	const uint32_t level = mix.group[group].level;
+	return other < list->sprite + list->count && other->address == one->address && other->x == one->x && other->y == one->y
+		&& other->w == one->w && other->h == one->h && other->flags == one->flags && other->flip == one->flip;
+}
+
+static void find_erased(struct sprite_list *list)
+{
+	uint32_t highest = ~0u;
+
+	mix.erasing = false;
+	mix.erasing_level = ~0u;
+	for (uint32_t i = 0; i < list->count; i++)
+	{
+		struct sprite *const sprite = &list->sprite[i];
+		const uint32_t level = mix.group[group_of(sprite)].level;
+
+		if (level <= highest)
+		{
+			highest = level;
+			continue;
+		}
+		for (uint32_t j = 0; j < i; j++)
+		{
+			struct sprite *const under = &list->sprite[j];
+
+			if (mix.group[group_of(under)].level < level && under->x < sprite->x + sprite->w && sprite->x < under->x + under->w
+				&& under->y < sprite->y + sprite->h && sprite->y < under->y + under->h && !sprites_twin(list, under, sprite))
+			{
+				if (mix.blends)
+				{
+					render_counts.sprites_over++;
+					break;
+				}
+				mix.erasing = sprite->erases = true;
+				if (mix.group[group_of(under)].level < mix.erasing_level)
+					mix.erasing_level = mix.group[group_of(under)].level;
+			}
+		}
+	}
+}
+
+static struct region sprite_seen(const struct sprite_list *list, const struct sprite *sprite)
+{
+	struct region seen = list->clip[sprite->clip];
+
+	for (uint32_t next = 1; next <= TWINS_APART; next++)
+	{
+		const struct region *over;
+
+		if (!sprites_twin(list, sprite, sprite + next) || mix.group[group_of(sprite + next)].level <= mix.group[group_of(sprite)].level)
+			continue;
+		over = &list->clip[sprite[next].clip];
+
+		/* (the later one from some line down) */
+		if (over->x0 <= seen.x0 && over->x1 >= seen.x1 && over->y1 >= seen.y1 && over->y0 < seen.y1)
+			seen.y1 = over->y0 > seen.y0 ? over->y0 : seen.y0;
+	}
+	return seen;
+}
+
+static void area_set(struct strand *strand, const struct region *area, uint32_t picture_y)
+{
+	uint32_t *const to = packet_add(strand, 2u);
+
+	to[0] = GP0_AREA_START | (uint32_t)area->x0 | (picture_y + (uint32_t)area->y0) << 10;
+	to[1] = GP0_AREA_END | (uint32_t)(area->x1 - 1) | (picture_y + (uint32_t)area->y1 - 1u) << 10;
+}
+
+/* One direction of a sprite that is not as large as its source. The arcade shows at pixel n of 'screen' the texel
+   n * source / screen, cut to a whole one; the GPU adds half a texel first, and a quad's corners have whole texels only. So
+   the quad begins some pixels before the part it is for and ends some after, where the two come together the closest, and the
+   drawing area cuts it. (From the far edge when it is mirrored) */
+struct side
+{
+	int first, end;    /* the pixels of the part */
+	int from, to;      /* the quad's */
+	int u_from, u_to;
+};
+
+#define SIDE_MORE 8
+
+static int side_texel(int pixel, uint32_t screen, uint32_t source, int *off)
+{
+	const int whole = 2 * (int)screen, at = 2 * pixel * (int)source - (int)screen;
+	const int texel = at > 0 ? (at + whole - 1) / whole : -(-at / whole);
+
+	*off = texel * whole - at;
+	return texel;
+}
+
+static void side_find(uint32_t at, uint32_t size, uint32_t screen, uint32_t source, int u, bool mirror, struct side *side)
+{
+	int best, off, room;
+
+	side->first = scaled(at, screen, source);
+	side->end = scaled(at + size, screen, source);
+	best = 1 << 30;
+	for (int more = 0; more <= SIDE_MORE && best > (int)screen / 16; more++)
+	{
+		const int texel = u - (int)at + side_texel(side->first - more - mirror, screen, source, &off);
+
+		if (off < best && texel >= 0)
+		{
+			best = off;
+			side->from = side->first - more;
+			side->u_from = texel;
+		}
+	}
+	/* (the last pixel must not get to the texel after the part's: that is another sprite's) */
+	room = 2 * ((int)((at + size) * screen) - (side->end - 1) * (int)source);
+	best = 1 << 30;
+	for (int more = 0; more <= SIDE_MORE && (best > (int)screen / 16 || best >= room); more++)
+	{
+		const int texel = u - (int)at + side_texel(side->end + more - mirror, screen, source, &off);
+
+		if (off < best && (texel <= 255 || more == 0))
+		{
+			best = off;
+			side->to = side->end + more;
+			side->u_to = texel;
+		}
+	}
+	if (best >= room)
+		side->end--;
+	if (mirror)
+	{
+		const struct side one = *side;
+
+		side->first = (int)screen - one.end;
+		side->end = (int)screen - one.first;
+		side->from = (int)screen - one.to;
+		side->to = (int)screen - one.from;
+		side->u_from = one.u_to > 255 ? 255 : one.u_to;
+		side->u_to = one.u_from;
+	}
+}
+
+/* A piece of such a sprite: 'x', 'y', 'w', 'h' its part of the source, 'u', 'v' that part's first texel. The drawing area is
+   left as the last piece has it */
+static void sprite_scaled(struct strand *strand, const struct sprite *sprite, const struct region *clip, uint32_t picture_y, uint32_t x, uint32_t y,
+	uint32_t w, uint32_t h, int u, int v, uint32_t page, uint32_t palette, uint32_t blend)
+{
+	struct side across, down;
+	struct region area;
+
+	side_find(x, w, sprite->w, sprite->source_w, u, sprite->flip & 1u, &across);
+	if (across.first == across.end)
+		return;
+	/* (the GPU leaves out what is longer than 1023 x 511) */
+	if (across.end - across.first > 1000)
+	{
+		sprite_scaled(strand, sprite, clip, picture_y, x, y, w / 2u, h, u, v, page, palette, blend);
+		sprite_scaled(strand, sprite, clip, picture_y, x + w / 2u, y, w - w / 2u, h, u + (int)(w / 2u), v, page, palette, blend);
+		return;
+	}
+	side_find(y, h, sprite->h, sprite->source_h, v, sprite->flip & 2u, &down);
+	if (down.first == down.end)
+		return;
+	if (down.end - down.first > 490)
+	{
+		sprite_scaled(strand, sprite, clip, picture_y, x, y, w, h / 2u, u, v, page, palette, blend);
+		sprite_scaled(strand, sprite, clip, picture_y, x, y + h / 2u, w, h - h / 2u, u, v + (int)(h / 2u), page, palette, blend);
+		return;
+	}
+	across.first += sprite->x;
+	across.end += sprite->x;
+	down.first += sprite->y;
+	down.end += sprite->y;
+	area.x0 = (int16_t)(across.first > clip->x0 ? across.first : clip->x0);
+	area.y0 = (int16_t)(down.first > clip->y0 ? down.first : clip->y0);
+	area.x1 = (int16_t)(across.end < clip->x1 ? across.end : clip->x1);
+	area.y1 = (int16_t)(down.end < clip->y1 ? down.end : clip->y1);
+	if (area.x0 >= area.x1 || area.y0 >= area.y1 || !packet_room(16u))
+		return;
+	area_set(strand, &area, picture_y);
+	quad_add(strand, sprite->x + across.from, sprite->y + down.from, sprite->x + across.to, sprite->y + down.to, across.u_from, down.u_from, across.u_to,
+		down.u_to, page, palette, blend);
+}
+
+/* 'eraser': not the sprite itself but bit 15 where it is, for one at 'level' */
+static void draw_sprite(const struct sprite_list *list, const struct sprite *sprite, uint32_t picture_y, uint32_t level, bool eraser)
+{
+	const uint32_t group = group_of(sprite);
 	const uint32_t number = (mix.group[group].palette_base + ((sprite->colour & mix.sprite_bits) >> mix.group[group].shift >> 4)) & (PALETTES - 1u);
-	const struct region *const clip = &list->clip[sprite->clip];
+	const struct region seen = sprite_seen(list, sprite), *const clip = &seen;
 	const struct sprite_frame *frame;
 	struct strand *strand;
-	uint32_t palette, blend = 0;
+	uint32_t palette, blend = 0, adds = 0;
 	bool cut = false;
 
 	/* (under the backdrop: not seen) */
-	if (level >= (uint32_t)mix.count)
+	if (level >= (uint32_t)mix.count || clip->y0 >= clip->y1)
 		return;
 	frame = sprite_frame_get(sprite->address, sprite->flags, false);
 	if (!frame || !frame->pieces)
 		return;
 	strand = &mix.levels[2u * level + 1u];
+	if (eraser)
+	{
+		palette = sprite->flags & SPRITE_BITS8 ? palette_of_256(slot_for(STENCIL, true, false), number) : palette_for(slot_for(STENCIL, true, false), number);
+		blend = GP0_BLEND;
+		adds = PAGE_ADDS;
+	}
 	/* (pens 14 and 15 of the last palette of all darken what is under the sprite) */
-	if ((sprite->colour & mix.sprite_bits) >> 4 == mix.sprite_bits >> 4 && !(sprite->flags & SPRITE_BITS8))
+	else if ((sprite->colour & mix.sprite_bits) >> 4 == mix.sprite_bits >> 4 && !(sprite->flags & SPRITE_BITS8))
 	{
 		palette = palette_for(slot_for(offsets_of(video_state.mixer.offset_layer[6], video_state.mixer.sprites.offset_flag), true, true), number);
 		blend = GP0_BLEND;
 	}
 	else
 		palette = sprite->flags & SPRITE_BITS8 ? palette_of_256(mix.group[group].slot, number) : palette_for(mix.group[group].slot, number);
-	if (sprite->clip && (sprite->x < clip->x0 || sprite->y < clip->y0 || sprite->x + sprite->w > clip->x1 || sprite->y + sprite->h > clip->y1))
+	if ((clip->x0 | clip->y0 || clip->x1 != RENDER_WIDTH || clip->y1 != RENDER_HEIGHT) && (sprite->x < clip->x0 || sprite->y < clip->y0 || sprite->x + sprite->w > clip->x1 || sprite->y + sprite->h > clip->y1))
 	{
-		uint32_t *to;
-
 		if (!packet_room(6u))
 			return;
 		cut = true;
-		to = packet_add(strand, 2u);
-		to[0] = GP0_AREA_START | (uint32_t)clip->x0 | (picture_y + (uint32_t)clip->y0) << 10;
-		to[1] = GP0_AREA_END | (uint32_t)(clip->x1 - 1) | (picture_y + (uint32_t)clip->y1 - 1u) << 10;
+		area_set(strand, clip, picture_y);
 	}
 	for (uint32_t i = 0; i < frame->pieces; i++)
 	{
 		const struct sprite_piece *const piece = &frame->piece[i];
 		const uint32_t left = frame->x + piece->x * 8u, top = frame->y + piece->y * 8u, w = piece->w + 1u, h = piece->h + 1u;
-		int x0 = (int)left, y0 = (int)top, x1 = (int)(left + w), y1 = (int)(top + h);
-		const bool plain = sprite->w == sprite->source_w && sprite->h == sprite->source_h;
 
-		if (!plain)
+		if (sprite->w != sprite->source_w || sprite->h != sprite->source_h)
 		{
-			x0 = scaled(left, sprite->w, sprite->source_w);
-			x1 = scaled(left + w, sprite->w, sprite->source_w);
-			y0 = scaled(top, sprite->h, sprite->source_h);
-			y1 = scaled(top + h, sprite->h, sprite->source_h);
-			if (x0 == x1 || y0 == y1)
-				continue;
+			cut = true;
+			sprite_scaled(strand, sprite, clip, picture_y, left, top, w, h, piece->u, piece->v, piece->page | adds, palette, blend);
+			continue;
 		}
-		if (plain && !sprite->flip)
+		if (!sprite->flip)
 		{
 			uint32_t *to;
 
 			if (!packet_room(6u))
 				return;
 			to = packet_add(strand, 5u);
-			to[0] = GP0_PAGE | PAGE_KEEP | piece->page;
+			to[0] = GP0_PAGE | PAGE_KEEP | adds | piece->page;
 			to[1] = GP0_RECT | blend;
-			to[2] = XY(sprite->x + x0, sprite->y + y0);
+			to[2] = XY(sprite->x + (int)left, sprite->y + (int)top);
 			to[3] = piece->u | (uint32_t)piece->v << 8 | palette << 16;
 			to[4] = XY(w, h);
 			continue;
@@ -1302,19 +1509,35 @@ static void draw_sprite(const struct sprite_list *list, const struct sprite *spr
 		{
 			const bool mirror = sprite->flip & 1u, over = sprite->flip & 2u;
 			const int u = piece->u, v = piece->v;
+			const int x0 = sprite->x + (int)(mirror ? sprite->w - left - w : left), y0 = sprite->y + (int)(over ? sprite->h - top - h : top);
 
-			quad_add(strand, sprite->x + (mirror ? sprite->w - x1 : x0), sprite->y + (over ? sprite->h - y1 : y0),
-				sprite->x + (mirror ? sprite->w - x0 : x1), sprite->y + (over ? sprite->h - y0 : y1), mirror ? u + (int)w - 1 : u,
-				over ? v + (int)h - 1 : v, mirror ? u - 1 : u + (int)w, over ? v - 1 : v + (int)h, piece->page, palette, blend);
+			quad_add(strand, x0, y0, x0 + (int)w, y0 + (int)h, mirror ? u + (int)w - 1 : u, over ? v + (int)h - 1 : v, mirror ? u - 1 : u + (int)w,
+				over ? v - 1 : v + (int)h, piece->page | adds, palette, blend);
 		}
 	}
 	if (cut && packet_room(3u))
-	{
-		uint32_t *const to = packet_add(strand, 2u);
+		area_set(strand, &list->clip[0], picture_y);
+}
 
-		to[0] = GP0_AREA_START | picture_y << 10;
-		to[1] = GP0_AREA_END | (RENDER_WIDTH - 1u) | (picture_y + RENDER_HEIGHT - 1u) << 10;
+static void draw_erased(const struct sprite_list *list, uint32_t picture_y)
+{
+	struct strand *const strand = &mix.levels[2u * mix.erasing_level + 1u];
+
+	if (!packet_room(8u))
+		return;
+	packet_add(strand, 1u)[0] = GP0_MASK | 2u;
+	for (uint32_t i = list->count; i-- > 0u;)
+	{
+		const struct sprite *const sprite = &list->sprite[i];
+		const uint32_t level = mix.group[group_of(sprite)].level;
+
+		if (level == mix.erasing_level)
+			draw_sprite(list, sprite, picture_y, level, false);
+		else if (sprite->erases && level > mix.erasing_level)
+			draw_sprite(list, sprite, picture_y, mix.erasing_level, true);
 	}
+	if (packet_room(2u))
+		packet_add(strand, 1u)[0] = GP0_MASK;
 }
 
 /* ---- the picture ---- */
@@ -1381,7 +1604,8 @@ static void draw_layer(const struct layer *layer, struct strand *strand)
 
 void render_picture(int picture, bool bitmap_hidden)
 {
-	const struct sprite_list *const list = &lists[shown], *const next = &lists[shown ^ 1u];
+	struct sprite_list *const list = &lists[shown];
+	const struct sprite_list *const next = &lists[shown ^ 1u];
 	const uint32_t picture_y = picture ? RENDER_PICTURE_Y : 0u;
 	uint32_t *const start = render_packets[picture];
 	struct strand all;
@@ -1413,6 +1637,8 @@ void render_picture(int picture, bool bitmap_hidden)
 			render_counts.wide++;
 		palettes_start();
 		find_order(bitmap_hidden);
+		find_erased(list);
+		find_slots();
 		if (bitmap.taken)
 		{
 			bool drawn = false;
@@ -1444,8 +1670,10 @@ void render_picture(int picture, bool bitmap_hidden)
 			}
 		}
 		for (uint32_t i = 0; i < list->count; i++)
-			if (!sprite_replaced(list, &list->sprite[i]))
-				draw_sprite(list, &list->sprite[i], picture_y);
+			if (mix.group[group_of(&list->sprite[i])].level != mix.erasing_level)
+				draw_sprite(list, &list->sprite[i], picture_y, mix.group[group_of(&list->sprite[i])].level, false);
+		if (mix.erasing)
+			draw_erased(list, picture_y);
 		for (int i = mix.count - 1; i >= 0; i--)
 		{
 			strand_join(&all, &mix.levels[2 * i]);

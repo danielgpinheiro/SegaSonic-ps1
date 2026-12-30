@@ -43,6 +43,7 @@ struct render_counts
 	uint32_t sprites_loaded, bytes_unpacked, evicted;
 	uint32_t packets_full, uploads_full, list_full, cache_full, clips_full, regions_full;
 	uint32_t flipped_screen, wide, indirect, from_ram, shadows, outside, plane_flipped, shifted_8bpp, palette_clash, blend_clash;
+	uint32_t sprites_over;        /* one that should leave nothing of an earlier one of a higher priority, while a layer blends */
 };
 extern struct render_counts render_counts;
 

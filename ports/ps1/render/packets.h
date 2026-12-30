@@ -12,7 +12,7 @@
 #include "render.h"
 
 #define PACKET_WORDS   16u
-#define PACKET_ROOM    9728u    /* words of a frame's packets */
+#define PACKET_ROOM    12288u   /* words of a frame's packets */
 #define UPLOAD_ROOM    512u
 #define UNPACK_ROOM    45056u   /* bytes of sprites unpacked in a frame: more than the largest one, 43,440 */
 
@@ -85,6 +85,7 @@ static inline void strand_join(struct strand *strand, const struct strand *after
 /* a texture page by its halfword column and line: its number is as good for GP0_PAGE as for a quad's corner */
 #define PAGE_AT(x, y)  ((uint32_t)(x) >> 6 | (uint32_t)(y) >> 8 << 4)
 #define PAGE_8BPP      0x80u
+#define PAGE_ADDS      0x20u          /* what is mixed is added */
 #define PAGE_KEEP      0x200u         /* GP0_PAGE: dithering bit, left alone */
 
 /* a palette for a sprite or a cell: 'number' of 1024, made as the slot says: the GPU's number of it. render.c */
