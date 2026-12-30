@@ -282,7 +282,11 @@ void quad_add(struct strand *strand, int x0, int y0, int x1, int y1, int u0, int
 		v0 = v1 = 0;
 	}
 	/* (a corner's texel is a byte: a piece that ends at the page's edge has its last column or line apart, or it would be
-	   drawn one texel narrower) */
+	   drawn one texel narrower. Only at its own size: measured, a scaled one is nearer to the game without) */
+	if (u1 > 255 && x1 - x0 != u1 - u0)
+		u1 = 255;
+	if (v1 > 255 && y1 - y0 != v1 - v0)
+		v1 = 255;
 	if (u1 > 255)
 	{
 		const int part = x0 + (x1 - x0) * (255 - u0) / (u1 - u0);
@@ -895,62 +899,133 @@ static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int
 	}
 }
 
-/* Planes 0 and 1 zoomed: a quad a cell. Screen column x shows the source's (start + x * step) in 12.20 */
+/* Planes 0 and 1 zoomed: a quad a cell, up to 1,900 of them a frame. Screen column x shows the source's (start + x * step) in
+   12.20. A row's columns are the same on every row: worked out once, a word each (the divisions cost more than the rest) */
+#define ZOOM_COLUMNS       (RENDER_WIDTH / 4u + 2u)
+#define ZOOM_X(one)        ((one) & 0x1FFu)
+#define ZOOM_COLUMN(one)   ((one) >> 9 & 63u)
+#define ZOOM_U0(one)       ((one) >> 15 & 15u)
+#define ZOOM_U1(one)       ((one) >> 19 & 31u)
+
+static uint32_t zoom_side(uint32_t from, int pixels, uint32_t step)
+{
+	const uint32_t end = (from >> 20 & 15u) + (((uint32_t)pixels * step + 0x80000u) >> 20);
+
+	return end > 16u ? 16u : end;
+}
+
 static void plane_zoomed(struct plane_draw *draw, bool whole, const struct region *part, uint32_t x_start, uint32_t x_step, uint32_t y_start, uint32_t y_step)
 {
-	const uint32_t blend = draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift;
+	static uint32_t table[ZOOM_COLUMNS + 1u];
+	const uint32_t blend = GP0_QUAD | draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift + 4u, colours = 0x1FFFu >> shift;
 	const struct cover_use use = cover_start(whole, draw->layer->blend_layers, x_start, x_step, y_start, y_step);
+	uint32_t columns = 0, last_number = ~0u, palette = 0;
 	int y = part->y0, line = 0;
 
 	x_start &= (1024u << 20) - 1u;
 	y_start &= (512u << 20) - 1u;
+	for (int x = part->x0; x < part->x1 && columns < ZOOM_COLUMNS;)
+	{
+		const uint32_t from = x_start + (uint32_t)x * x_step;
+		int end = (int)(((((from >> 24) + 1u) << 24) - x_start + x_step - 1u) / x_step);
+
+		end = end > part->x1 ? part->x1 : end;
+		table[columns++] = (uint32_t)x | (from >> 24 & 63u) << 9 | (from >> 20 & 15u) << 15 | zoom_side(from, end - x, x_step) << 19;
+		x = end;
+	}
+	table[columns] = (uint32_t)part->x1;
 	while (y < part->y1)
 	{
 		const uint32_t at = y_start + (uint32_t)y * y_step, row = at >> 24 & 31u;
-		int y_end = (int)(((((at >> 24) + 1u) << 24) - y_start + y_step - 1u) / y_step), x = part->x0;
+		const uint32_t *const pages = &draw->pages[row >> 4 << 1];
+		const uint32_t cells = (row & 15u) << 5;
+		int y_end = (int)(((((at >> 24) + 1u) << 24) - y_start + y_step - 1u) / y_step);
 		const uint32_t v0 = at >> 20 & 15u;
 		const uint64_t hidden = cover_over(&use, line);
+		uint32_t skip = (uint32_t)hidden, bit = 1u, found = 0, v1, one = table[0];
 		uint64_t whole_here = 0;
-		uint32_t columns = 0;
 
+		if (!packet_room(columns * 10u))
+			return;
 		y_end = y_end > part->y1 ? part->y1 : y_end;
-		while (x < part->x1)
+		v1 = zoom_side(at, y_end - y, y_step);
+		for (uint32_t i = 0; i < columns; i++, bit <<= 1)
 		{
-			const uint32_t from = x_start + (uint32_t)x * x_step, column = from >> 24 & 63u;
-			const uint32_t cell = video_tile_memory_word(draw->pages[(row >> 4 << 1) | column >> 5] | (row & 15u) << 5 | (column & 31u));
-			const uint32_t tile = cell & 0x1FFFu, place = FAST_BLOCKS[tile >> 6][tile & 63u];
-			int x_end = (int)(((((from >> 24) + 1u) << 24) - x_start + x_step - 1u) / x_step);
+			const uint32_t next = table[i + 1u], column = ZOOM_COLUMN(one);
+			uint32_t cell, place, number;
 
-			x_end = x_end > part->x1 ? part->x1 : x_end;
-			if (columns < 64u && (hidden >> columns & 1u))
+			if (!bit)
 			{
-				columns++;
-				x = x_end;
+				/* (past 64 columns nothing hides) */
+				bit = i == 32u ? 1u : 0u;
+				skip = i == 32u ? (uint32_t)(hidden >> 32) : 0u;
+				whole_here |= i == 32u ? found : (uint64_t)found << 32;
+				found = 0;
+			}
+			if (skip & bit)
+			{
+				one = next;
 				continue;
 			}
-			if (columns < 64u && (place & TILE_WHOLE))
-				whole_here |= (uint64_t)1 << columns;
-			columns++;
-			if (place > TILE_ABSENT)
+			cell = video_tile_memory_word(pages[column >> 5] | cells | (column & 31u));
+			place = FAST_BLOCKS[cell >> 6 & 127u][cell & 63u];
+			if (place <= TILE_ABSENT)
 			{
-				const uint32_t number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u), page = place & 15u;
-				const uint32_t u0 = from >> 20 & 15u;
-				uint32_t u1 = u0 + (((uint32_t)(x_end - x) * x_step + 0x80000u) >> 20), v1 = v0 + (((uint32_t)(y_end - y) * y_step + 0x80000u) >> 20);
-				const int u = (int)(place & 0xF0u), v = (int)(place >> 8 & 0xF0u);
-
-				u1 = u1 > 16u ? 16u : u1;
-				v1 = v1 > 16u ? 16u : v1;
-				quad_add(&draw->turned, x, y, x_end, y_end, cell & 0x4000u ? u + 15 - (int)u0 : u + (int)u0,
-					cell & 0x8000u ? v + 15 - (int)v0 : v + (int)v0, cell & 0x4000u ? u + 15 - (int)u1 : u + (int)u1,
-					cell & 0x8000u ? v + 15 - (int)v1 : v + (int)v1, PAGE_AT(TILE_PAGE_X(page), TILE_PAGE_Y),
-					palette_for(draw->layer->slot, number), blend);
+				if (place == TILE_ABSENT)
+					tile_missing(draw->bank << 6 | (cell & 0x1FFFu));
+				one = next;
+				continue;
 			}
-			else if (place == TILE_ABSENT)
-				tile_missing(draw->bank << 6 | tile);
-			x = x_end;
+			if (place & TILE_WHOLE)
+				found |= bit;
+			number = (base + (cell >> shift & colours)) & (PALETTES - 1u);
+			if (number != last_number)
+			{
+				palette = palette_for(draw->layer->slot, number) << 16;
+				last_number = number;
+				if (!packet_room((columns - i) * 10u))
+					return;
+			}
+			{
+				const uint32_t mirror = cell & 0x4000u ? 15u : 0u, over = cell & 0x8000u ? 15u : 0u;
+				const uint32_t page = PAGE_AT(TILE_PAGE_X(place & 15u), TILE_PAGE_Y) << 16;
+				uint32_t u0 = ZOOM_U0(one), u1 = ZOOM_U1(one), top = v0, bottom = v1;
+				uint32_t *to;
+
+				if (mirror | over)
+				{
+					const int u = (int)(place & 0xF0u), v = (int)(place >> 8 & 0xF0u);
+
+					quad_add(&draw->turned, (int)ZOOM_X(one), y, (int)ZOOM_X(next), y_end, u + (int)(mirror ? 15u - u0 : u0), v + (int)(over ? 15u - top : top),
+						u + (int)mirror + (mirror ? -(int)u1 : (int)u1), v + (int)over + (over ? -(int)bottom : (int)bottom), page >> 16, palette >> 16, blend & GP0_BLEND);
+					if (!packet_room((columns - i) * 10u))
+						return;
+					one = next;
+					continue;
+				}
+				u0 += place & 0xF0u;
+				u1 += place & 0xF0u;
+				u1 -= u1 >> 8;    /* (255 for 256) */
+				top += place >> 8 & 0xF0u;
+				bottom += place >> 8 & 0xF0u;
+				bottom -= bottom >> 8;
+				top <<= 8;
+				bottom <<= 8;
+				to = packet_add(&draw->turned, 9u);
+				to[0] = blend;
+				to[1] = ZOOM_X(one) | (uint32_t)y << 16;
+				to[2] = u0 | top | palette;
+				to[3] = ZOOM_X(next) | (uint32_t)y << 16;
+				to[4] = u1 | top | page;
+				to[5] = ZOOM_X(one) | (uint32_t)y_end << 16;
+				to[6] = u0 | bottom;
+				to[7] = ZOOM_X(next) | (uint32_t)y_end << 16;
+				to[8] = u1 | bottom;
+			}
+			one = next;
 		}
 		if (use.marks)
-			cover.row[line] |= whole_here;
+			cover.row[line] |= columns > 32u ? whole_here | (columns <= 64u ? (uint64_t)found << 32 : 0u) : found;
 		y = y_end;
 		line++;
 	}

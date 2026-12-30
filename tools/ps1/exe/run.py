@@ -89,6 +89,17 @@ def drawn(name, folder):
     return {int(frame): int(value, 16) for frame, value, _ in map(str.split, path.read_text().splitlines())}
 
 
+def runs(frames):
+    """frames as "first+how many", the longest runs first"""
+    found = []
+    for frame in frames:
+        if found and frame <= found[-1][0] + found[-1][1] + 1:
+            found[-1][1] = frame - found[-1][0] + 1
+        else:
+            found.append([frame, 1])
+    return " ".join(f"{first}+{many}" for first, many in sorted(found, key=lambda run: -run[1])[:12])
+
+
 def check(name, folder, at, expected=None):
     """(whether all is the same, a line of it)"""
     path = folder / "ram.bin"
@@ -101,7 +112,9 @@ def check(name, folder, at, expected=None):
         return False, f"the test did not start: {said(folder)}"
     hashes = struct.unpack_from("<1024I", ram, at + 4 * HEAD)
     pictures = struct.unpack_from("<1024I", ram, at + 4 * HEAD + 4096)
-    lines, draw = (sorted(struct.unpack_from(f"<{max(frames, 1)}B", ram, at + 4 * HEAD + 8192 + 16384 * of)) for of in (0, 1))
+    lines, draw = (struct.unpack_from(f"<{max(frames, 1)}B", ram, at + 4 * HEAD + 8192 + 16384 * of) for of in (0, 1))
+    slow = runs([frame for frame, value in enumerate(lines) if value == 255])
+    lines, draw = sorted(lines), sorted(draw)
     most, over, draw_most, late, missing, full = counts
     reference = (ROOT / "build/ps1test/reference" / f"{name}.compact").read_text().splitlines()
     apart = next((frame for frame in range(0, frames, EVERY) if hashes[frame // EVERY] != int(reference[frame].split()[0], 16)), None)
@@ -115,7 +128,7 @@ def check(name, folder, at, expected=None):
         seen = (f"; {len(there) - len(other)} of {len(there)} pictures the same{f' (not {other[:8]})' if other else ''}; a list: median {draw[of // 2]}, 95 % {draw[of * 95 // 100]}, "
                 f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}, missing {missing}, full {full}")
     return good, (f"{frames} of {wanted} frames, {'the same' if apart is None else f'apart at frame {apart}'}; lines a frame: median {lines[of // 2]}, 95 % "
-                  f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {most}, over a field {over}{seen}; disc {sectors} sectors in "
+                  f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {most}, over a field {over}{f' ({slow})' if slow else ''}{seen}; disc {sectors} sectors in "
                   f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}; free of the stacks {stack} and {fiber}, heap {heap}"
                   + ("" if good else f"; {said(folder)}"))
 
