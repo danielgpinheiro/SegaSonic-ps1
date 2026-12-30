@@ -173,8 +173,8 @@ def patched(folder, address, word):
         exe.write_bytes(kept)
 
 
-def show(name, frame, folder, at):
-    """build/ps1render/NAME-FRAME-console.png: the host's model of the picture, DuckStation's, where they differ"""
+def show(name, frame, folder, at, on):
+    """build/ps1render/NAME-FRAME-console.png: the host's model of the picture, the emulator's, where they differ"""
     sys.path.insert(0, str(ROOT / "tools/ps1/render"))
     import numpy as np
     import render
@@ -184,7 +184,7 @@ def show(name, frame, folder, at):
     names = make.symbols(folder / "segasonic.elf")
     with patched(folder, names["ps1_test_show"], frame):
         image = disc.test(folder, name, True)
-    duckstation(name, image, at, mine, 3000 + frame * 2, 2)
+    {"redux": redux, "duckstation": duckstation}[on](name, image, at, mine, 3000 + frame * 2, 2)
     render.play(name, [(frame, mine / "host.raw")])
     host = np.fromfile(mine / "host.raw", np.uint16)[render.SCREEN:2 * render.SCREEN].reshape(224, 320) & 0x7FFF
     start = names["__arena_start"] & 0x1FFFFFFF
@@ -219,7 +219,7 @@ def main():
     names_of = make.symbols(folder / "segasonic.elf")
     at = names_of["ps1_test"]
     if asked.show:
-        return show(asked.show[0], int(asked.show[1]), folder, at)
+        return show(asked.show[0], int(asked.show[1]), folder, at, asked.on)
     wrong, mastering = 0, threading.Lock()
 
     def one(name):

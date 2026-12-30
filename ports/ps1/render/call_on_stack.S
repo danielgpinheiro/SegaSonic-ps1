@@ -1,5 +1,5 @@
 /*
- * ps1_call_on_stack(function, top): calls it with its stack from 'top' down (sound.cpp: from an interrupt)
+ * ps1_call_on_stack(function, top): calls it with its stack from 'top' down (the drawing of the sprites, in the fast memory; platform/sound.cpp, from an interrupt)
  */
     .set noreorder
     .text

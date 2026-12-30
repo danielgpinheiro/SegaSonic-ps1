@@ -27,7 +27,7 @@ extern "C" {
 #include "game/port.h"
 #include "sound_ps1.h"
 
-void ps1_call_on_stack(void (*function)(), void *top);    /* call_on_stack.S */
+void ps1_call_on_stack(void (*function)(), void *top);    /* render/call_on_stack.S */
 }
 
 namespace ps1 {

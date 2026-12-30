@@ -65,16 +65,18 @@ int main(int argc, char **argv)
 			{
 				const uint32_t number = data[8 + (first + i) * 2u] | data[9 + (first + i) * 2u] << 8;
 				const uint8_t kind = data[8 + ((count * 2u + 3u) & ~3u) + first + i];
-				uint32_t drawn = 0, bad = 0;
+				const uint32_t turned = number & 0x8000u ? data[8 + ((count * 2u + 3u) & ~3u) + first + i - 1u] >> 2 : 0u;
+				uint32_t drawn = 0, bad = (number & 0x8000u) && !turned;
 
 				for (uint32_t pixel = 0; pixel < 256u; pixel++)
 				{
-					const uint8_t wanted = original_pen(graphics, number, pixel & 15u, pixel >> 4);
+					const uint8_t wanted = original_pen(graphics, number & 0x7FFFu, (pixel & 15u) ^ (turned & 1u ? 15u : 0u),
+						pixel >> 4 ^ (turned & 2u ? 15u : 0u));
 
 					drawn += wanted != 0u;
 					bad |= wanted != (unpacked[i * 128u + pixel / 2u] >> (pixel & 1u ? 4 : 0) & 15u);
 				}
-				wrong += bad || kind != (drawn == 0u ? 1u : drawn == 256u ? 2u : 0u);
+				wrong += bad || (kind & 3u) != (drawn == 0u ? 1u : drawn == 256u ? 2u : 0u);
 			}
 		}
 	}

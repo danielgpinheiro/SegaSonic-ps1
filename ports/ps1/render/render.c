@@ -12,6 +12,7 @@
 
 #include "../common/lz4_block.h"
 #include "cells.h"
+#include "fast.h"
 #include "packets.h"
 #include "sprites.h"
 #include "tiles.h"
@@ -622,13 +623,16 @@ void render_tiles_set(const uint8_t *file, uint8_t *work)
 	{
 		const uint32_t block = numbers[i] >> 6;
 
+		if (numbers[i] & 0x8000u)    /* the one before, turned */
+			continue;
 		if (!tile_block[block])
 		{
 			for (uint32_t other = 0; other < 64u; other++)
 				tile_place[blocks][other] = TILE_ABSENT;
 			tile_block[block] = (uint8_t)blocks++;
 		}
-		tile_place[tile_block[block]][numbers[i] & 63u] = (uint16_t)(kinds[i] & 1u ? TILE_EMPTY : TILE_HERE | (i & 15u) << 4 | (i & 0xF0u) << 8 | i >> 8 | (kinds[i] & 2u ? TILE_WHOLE : 0u));
+		tile_place[tile_block[block]][numbers[i] & 63u] = (uint16_t)(kinds[i] & 1u ? TILE_EMPTY : TILE_HERE | (i & 15u) << 4 | (i & 0xF0u) << 8 | i >> 8 | (kinds[i] & 2u ? TILE_WHOLE : 0u)
+			| (uint32_t)(kinds[i] >> 2 & 3u) << TILE_TURN_AT);
 	}
 	/* pieces of 64 tiles, 8 bytes a row one tile under the other: a strip of 4 halfwords x 256 lines holds 16 */
 	for (uint32_t first = 0; first < count; first += 64u)
@@ -648,7 +652,7 @@ void render_tiles_set(const uint8_t *file, uint8_t *work)
 
 /* what the loops over the cells look at most, in the CPU's fast memory: the current bank's 128 blocks of places */
 #ifdef __mips__
-#define FAST_BLOCKS ((const uint16_t **)0x1F800000u)
+#define FAST_BLOCKS ((const uint16_t **)FAST_MEMORY)
 #else
 static const uint16_t *fast_blocks[128];
 #define FAST_BLOCKS fast_blocks
@@ -753,6 +757,14 @@ struct plane_draw
 	struct cell_run run;
 };
 
+#ifdef __mips__
+#define PLANE_DRAW ((struct plane_draw *)(FAST_MEMORY + FAST_AT_DRAW))
+_Static_assert(FAST_AT_DRAW + sizeof(struct plane_draw) <= FAST_BYTES, "the fast memory");
+#else
+static struct plane_draw plane_drawn;
+#define PLANE_DRAW (&plane_drawn)
+#endif
+
 /* The packet the rectangles go in is the last thing in the packets' memory while the loop runs: whoever else wants of it
    ends it first */
 static void cells_close(struct plane_draw *draw)
@@ -809,9 +821,9 @@ static void cell_quad(struct plane_draw *draw, uint32_t cell, uint32_t place, ui
 		cell & 0x8000u ? v + 15 - bottom : v + bottom, PAGE_AT(TILE_PAGE_X(place & 15u), TILE_PAGE_Y), palette, draw->layer->blend);
 }
 
-/* A row's mirrored cells, whole at their sides: as cell_quad has them. (Icy Isle has 350 a frame) */
+/* A row's mirrored cells whose turned tile is not in VRAM too, whole at their sides: as cell_quad has them */
 #ifdef __mips__
-#define TURNED ((uint32_t *)0x1F800200u)    /* (after FAST_BLOCKS) */
+#define TURNED ((uint32_t *)(FAST_MEMORY + FAST_AT_TURNED))
 #else
 static uint32_t turned_cells[2u * 32u];
 #define TURNED turned_cells
@@ -1221,25 +1233,24 @@ static int signed_bits(uint32_t value, uint32_t bits)
 
 static void draw_plane(const struct layer *layer, struct strand *strand)
 {
-	static struct plane_draw draw;
+	struct plane_draw *const draw = PLANE_DRAW;
 	const struct video_settings *const settings = &video_state.settings;
 	const uint32_t number = layer->index - VIDEO_MIX_PLANE_0;
 	const struct video_plane *const plane = &settings->plane[number];
 	const uint32_t parts = find_regions(&settings->layer[number], plane->windows_selected);
 	const bool whole = parts == 1u && regions[0].x0 == 0 && regions[0].y0 == 0 && regions[0].x1 == RENDER_WIDTH && regions[0].y1 == RENDER_HEIGHT;
 
-	memset(&draw, 0, sizeof draw);
+	*draw = (struct plane_draw){ .layer = layer };
 	if (!packet_room(8u))
 		return;
-	draw.layer = layer;
-	draw.resolved = palettes.of[layer->slot];
-	draw.bank = ((settings->external_bank & 1u) << 1 | (settings->tile_bank ? 1u : 0u)) << 7;
+	draw->resolved = palettes.of[layer->slot];
+	draw->bank = ((settings->external_bank & 1u) << 1 | (settings->tile_bank ? 1u : 0u)) << 7;
 	for (uint32_t i = 0; i < 4u; i++)
-		draw.pages[i] = (uint32_t)plane->pages[i] << 9;
-	draw.run.page = ~0u;
-	bank_choose(draw.bank);
-	strand_start(&draw.turned);
-	strand_start(&draw.cells);
+		draw->pages[i] = (uint32_t)plane->pages[i] << 9;
+	draw->run.page = ~0u;
+	bank_choose(draw->bank);
+	strand_start(&draw->turned);
+	strand_start(&draw->cells);
 	if (plane->flip)
 		render_counts.plane_flipped++;
 
@@ -1258,10 +1269,10 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 		y_start -= (uint32_t)signed_bits(plane->center_y, y_zoom != 0x200u ? 10u : 9u) * y_step;
 		for (uint32_t i = 0; i < parts; i++)
 			if (x_zoom == 0x200u && y_zoom == 0x200u)
-				plane_cells(&draw, whole, regions[i].x0, regions[i].y0, regions[i].x1, regions[i].y1, (x_start >> 20) + (uint32_t)regions[i].x0,
+				plane_cells(draw, whole, regions[i].x0, regions[i].y0, regions[i].x1, regions[i].y1, (x_start >> 20) + (uint32_t)regions[i].x0,
 					(y_start >> 20) + (uint32_t)regions[i].y0);
 			else
-				plane_zoomed(&draw, whole, &regions[i], x_start, x_step, y_start, y_step);
+				plane_zoomed(draw, whole, &regions[i], x_start, x_step, y_start, y_step);
 	}
 	else
 	{
@@ -1291,14 +1302,14 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 					sy = row_select ? y_scroll + select : sy;
 				}
 				if (span_count == SPANS_MOST)
-					spans_draw(&draw, whole);
+					spans_draw(draw, whole);
 				spans[span_count++] = (struct span){ regions[i].x0, (int16_t)y, regions[i].x1, (int16_t)end, (uint16_t)(sx & 0x3FFu), (uint16_t)((sy - (uint32_t)y) & 0x1FFu) };
 			}
-		spans_draw(&draw, whole);
+		spans_draw(draw, whole);
 	}
-	cells_close(&draw);
-	strand_join(strand, &draw.turned);
-	strand_join(strand, &draw.cells);
+	cells_close(draw);
+	strand_join(strand, &draw->turned);
+	strand_join(strand, &draw->cells);
 }
 
 /* ---- characters ---- */
@@ -1585,66 +1596,76 @@ static struct sprite_list
 } lists[2];
 static uint32_t shown;    /* the list the next picture shows; the other went out last */
 
-static void take_sprite(struct sprite_list *list, const union video_list_entry *entry, uint32_t clip_now, int x_offset, int y_offset)
+/* (an entry's eight halfwords are read as four words: a load is what costs) */
+typedef uint32_t __attribute__((may_alias)) entry_words;
+
+static struct sprite *take_sprite(const struct sprite_list *list, struct sprite *sprite, const entry_words *entry, uint32_t clip_now, int x_offset, int y_offset)
 {
-	const uint32_t flags = entry->control;
-	const uint32_t h = entry->height & 0x3FFu, w = entry->width & 0x3FFu;
-	const bool bits8 = flags & 0x200u;
-	struct sprite *const sprite = &list->sprite[list->count];
+	const uint32_t first = entry[0], size = entry[1], flags = first & 0xFFFFu;
+	const uint32_t h = size & 0x3FFu, w = size >> 16 & 0x3FFu, source_h = first >> 24;
 	const struct region *const clip = &list->clip[clip_now];
-	const uint32_t source_words = bits8 ? entry->source_size & 0x3Fu : entry->source_size >> 1 & 0x3Fu;
+	uint32_t source_w = (first >> 16 & 0x7Eu) * 4u, colours = 0x7FF0u, kind = flags & 0x100u ? SPRITE_OPAQUE : 0u, place, pixels;
 	int x, y;
 
-	if (flags & 0x2000u)
-		render_counts.indirect++;
-	if (flags & 0x400u)
-		render_counts.from_ram++;
-	if ((flags & 0x800u) && video_state.sprites_shown.shadows)
-		render_counts.shadows++;
-	if (!source_words || !(entry->source_size >> 8) || !w || !h || (flags & 0x2400u))
-		return;
-	x = signed_bits(entry->x, 12u) + (flags & 0x10u ? x_offset : 0);
-	y = signed_bits(entry->y, 12u) + (flags & 0x20u ? y_offset : 0);
-	switch (flags & 3u)
+	if (flags & 0x2C00u)
 	{
-		case 0:
-		case 3: x -= (int)(w - 1u) / 2; break;
-		case 1: x -= (int)w - 1; break;
-		default: break;
+		if (flags & 0x2000u)
+			render_counts.indirect++;
+		if (flags & 0x400u)
+			render_counts.from_ram++;
+		if ((flags & 0x800u) && video_state.sprites_shown.shadows)
+			render_counts.shadows++;
+		if (flags & 0x2400u)
+			return sprite;
 	}
-	switch (flags >> 2 & 3u)
+	if (flags & 0x200u)
 	{
-		case 0:
-		case 3: y -= (int)(h - 1u) / 2; break;
-		case 1: y -= (int)h - 1; break;
-		default: break;
+		source_w = (first >> 16 & 0x3Fu) * 4u;
+		colours = 0x7F00u;
+		kind |= SPRITE_BITS8;
 	}
+	if (!source_w || !source_h || !w || !h)
+		return sprite;
+	place = entry[2];
+	y = (int)(place << 20) >> 20;
+	x = (int)(place << 4) >> 20;
+	if (flags & 0x10u)
+		x += x_offset;
+	if (flags & 0x20u)
+		y += y_offset;
+	/* (0 and 3: its middle is there, 1: its end, 2: its start) */
+	if ((flags & 3u) != 2u)
+		x -= (flags & 3u) == 1u ? (int)w - 1 : (int)((w - 1u) >> 1);
+	if ((flags & 12u) != 8u)
+		y -= (flags & 12u) == 4u ? (int)h - 1 : (int)((h - 1u) >> 1);
 	if (x >= clip->x1 || y >= clip->y1 || x + (int)w <= clip->x0 || y + (int)h <= clip->y0)
-		return;
-	if (list->count == SPRITES_MOST)
+		return sprite;
+	if (sprite == list->sprite + SPRITES_MOST)
 	{
 		render_counts.list_full++;
-		return;
+		return sprite;
 	}
-	list->count++;
-	sprite->address = entry->pixels | (uint32_t)(entry->height & 0xF000u) << 4 | ((entry->width >> 11 & 1u) | (entry->width >> 13 & 2u)) << 20;
+	pixels = entry[3];
+	sprite->address = (pixels & 0xFFFFu) | (size & 0xF000u) << 4 | (size >> 27 & 1u) << 20 | (size >> 30 & 1u) << 21;
 	sprite->x = (int16_t)x;
 	sprite->y = (int16_t)y;
 	sprite->w = (uint16_t)w;
 	sprite->h = (uint16_t)h;
-	sprite->source_w = (uint16_t)(source_words * (bits8 ? 4u : 8u));
-	sprite->source_h = (uint16_t)(entry->source_size >> 8);
-	sprite->colour = (uint16_t)(entry->palette & (bits8 ? 0x7F00u : 0x7FF0u));
-	sprite->flags = (uint8_t)((bits8 ? SPRITE_BITS8 : 0u) | (flags & 0x100u ? SPRITE_OPAQUE : 0u));
+	sprite->source_w = (uint16_t)source_w;
+	sprite->source_h = (uint16_t)source_h;
+	sprite->colour = (uint16_t)(pixels >> 16 & colours);
+	sprite->flags = (uint8_t)kind;
 	sprite->flip = (uint8_t)(flags >> 6 & 3u);
 	sprite->clip = (uint8_t)clip_now;
 	sprite->erases = false;
+	return sprite + 1;
 }
 
 /* (as video_sprite_list_draws, runtime/src/video_lists.c) */
 void render_sprites_due(void)
 {
 	struct sprite_list *const list = &lists[shown];
+	struct sprite *sprite = list->sprite;
 	int x_offset = 0, y_offset = 0;
 	uint32_t number = 0, clip_now = 0;
 
@@ -1661,12 +1682,12 @@ void render_sprites_due(void)
 		uint32_t command;
 
 		if (!entry)
-			return;
+			goto over;
 		command = entry->control;
 		switch (command >> 14)
 		{
 			case 0:
-				take_sprite(list, entry, clip_now, x_offset, y_offset);
+				sprite = take_sprite(list, sprite, (const entry_words *)entry, clip_now, x_offset, y_offset);
 				number += (command & 0x3000u) == 0x3000u ? 3u : 1u;
 				break;
 			case 1:
@@ -1704,9 +1725,11 @@ void render_sprites_due(void)
 				number = command & 0x1FFFu;
 				break;
 			default:
-				return;
+				goto over;
 		}
 	}
+over:
+	list->count = (uint32_t)(sprite - list->sprite);
 }
 
 /* where source pixel 'at' of 'source' begins on a screen length of 'screen' */
@@ -1728,9 +1751,9 @@ static uint32_t group_of(const struct sprite *sprite)
 	return (uint32_t)(sprite->colour | 0x8000u) >> mix.group_shift & mix.group_mask;
 }
 
-static bool sprites_twin(const struct sprite_list *list, const struct sprite *one, const struct sprite *other)
+static inline bool sprites_twin(const struct sprite_list *list, const struct sprite *one, const struct sprite *other)
 {
-	return other < list->sprite + list->count && other->address == one->address && other->x == one->x && other->y == one->y
+	return other->address == one->address && other < list->sprite + list->count && other->x == one->x && other->y == one->y
 		&& other->w == one->w && other->h == one->h && other->flags == one->flags && other->flip == one->flip;
 }
 
@@ -2143,6 +2166,26 @@ static void draw_layer(const struct layer *layer, struct strand *strand)
 	}
 }
 
+/* (with the fast memory for its stack: it is most of what a sprite costs) */
+static uint32_t sprites_picture_y;
+
+static void draw_sprites(void)
+{
+	const struct sprite_list *const list = &lists[shown];
+	const struct sprite *const end = list->sprite + list->count;
+	const uint32_t picture_y = sprites_picture_y;
+
+	for (const struct sprite *sprite = list->sprite; sprite < end; sprite++)
+	{
+		const uint32_t level = mix.group[group_of(sprite)].level;
+
+		if (level != mix.erasing_level)
+			draw_sprite(list, sprite, picture_y, level, false);
+	}
+	if (mix.erasing)
+		draw_erased(list, picture_y);
+}
+
 void render_picture(int picture, bool bitmap_hidden)
 {
 	struct sprite_list *const list = &lists[shown];
@@ -2215,11 +2258,9 @@ void render_picture(int picture, bool bitmap_hidden)
 				draw_layer(layer, strand);
 			}
 		}
-		for (uint32_t i = 0; i < list->count; i++)
-			if (mix.group[group_of(&list->sprite[i])].level != mix.erasing_level)
-				draw_sprite(list, &list->sprite[i], picture_y, mix.group[group_of(&list->sprite[i])].level, false);
-		if (mix.erasing)
-			draw_erased(list, picture_y);
+		sprites_picture_y = picture_y;
+		fast_bank = ~0u;
+		fast_stack_call(draw_sprites);
 		for (int i = mix.count - 1; i >= 0; i--)
 		{
 			strand_join(&all, &mix.levels[2 * i]);

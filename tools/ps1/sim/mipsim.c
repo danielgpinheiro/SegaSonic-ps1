@@ -2,7 +2,7 @@
  *    mipsim.c: runs a program built for the PS1's CPU on the host, for the port's tools and tests
  *
  *    license:BSD-3-Clause
- *    Usage: mipsim [--ram MB] [--profile FILE] [--limit MILLIONS] PROGRAM.elf [ARGUMENT ...]
+ *    Usage: mipsim [--ram MB] [--profile FILE [--for FUNCTION]] [--limit MILLIONS] PROGRAM.elf [ARGUMENT ...]
  *    An R3000A's integer instructions with branch and load delay slots, and nothing of the machine around it: no GTE,
  *    no hardware registers, no BIOS. The program asks the host through 'syscall', the call's number in v0 (sim.h).
  *    It stops at what a PS1 would stop at: an address not aligned or outside the memory, an unknown instruction; and at
@@ -39,12 +39,13 @@ static FILE *files[32];
 static int argument_count;
 static char **arguments;
 
-typedef struct { uint32_t address, size; const char *name; uint64_t cycles, instructions, calls; } symbol;
+typedef struct { uint32_t address, size; const char *name; uint64_t cycles, instructions, calls; uint64_t for_cycles, for_calls; } symbol;
 static symbol *symbols;
 static uint32_t symbol_count;
 static uint32_t *symbol_of;    /* by instruction, one more than its number */
 static uint32_t text_first, text_words;
 static bool profiling;
+static const char *leaf_name;    /* a function that calls nothing: whom its cycles are for */
 
 static const symbol *symbol_at(uint32_t address)
 {
@@ -464,6 +465,15 @@ static void run(void)
 				in->cycles += cycles - started;
 				in->instructions++;
 				in->calls += at == in->address;
+				if (leaf_name && strcmp(in->name, leaf_name) == 0)
+				{
+					static symbol *whose;
+
+					if (at == in->address && (whose = (symbol *)symbol_at(reg[31])))
+						whose->for_calls++;
+					if (whose)
+						whose->for_cycles += cycles - started;
+				}
 			}
 		}
 		(void)taken;
@@ -552,7 +562,7 @@ static void load_program(const char *path)
 			const uint8_t *row = file + get(section + 16, 4) + at;
 
 			if ((row[12] & 15u) == 2u && get(row + 8, 4))
-				symbols[symbol_count++] = (symbol){ get(row + 4, 4), get(row + 8, 4), (const char *)strings + get(row, 4), 0, 0, 0 };
+				symbols[symbol_count++] = (symbol){ get(row + 4, 4), get(row + 8, 4), (const char *)strings + get(row, 4), 0, 0, 0, 0, 0 };
 		}
 	}
 	qsort(symbols, symbol_count, sizeof *symbols, by_address);
@@ -571,13 +581,15 @@ int main(int argc, char **argv)
 			ram_size = (uint32_t)atoi(argv[first + 1]) << 20;
 		else if (strcmp(argv[first], "--profile") == 0)
 			profile = argv[first + 1];
+		else if (strcmp(argv[first], "--for") == 0)
+			leaf_name = argv[first + 1];
 		else if (strcmp(argv[first], "--limit") == 0)
 			limit = strtoull(argv[first + 1], NULL, 10) * 1000000u;
 		else
 			break;
 	if (first >= argc || !(ram = calloc(ram_size, 1)))
 	{
-		fprintf(stderr, "Usage: mipsim [--ram MB] [--profile FILE] [--limit MILLIONS] PROGRAM.elf [ARGUMENT ...]\n");
+		fprintf(stderr, "Usage: mipsim [--ram MB] [--profile FILE [--for FUNCTION]] [--limit MILLIONS] PROGRAM.elf [ARGUMENT ...]\n");
 		return 101;
 	}
 	profiling = profile != NULL;
@@ -598,6 +610,9 @@ int main(int argc, char **argv)
 		fprintf(output, "# cycles instructions calls function; all: %" PRIu64 " %" PRIu64 "\n", cycles, instructions);
 		for (uint32_t s = 0; s < symbol_count && symbols[s].cycles; s++)
 			fprintf(output, "%" PRIu64 " %" PRIu64 " %" PRIu64 " %s\n", symbols[s].cycles, symbols[s].instructions, symbols[s].calls, symbols[s].name);
+		for (uint32_t s = 0; s < symbol_count; s++)
+			if (symbols[s].for_calls)
+				fprintf(output, "%" PRIu64 " 0 %" PRIu64 " %s<%s\n", symbols[s].for_cycles, symbols[s].for_calls, leaf_name, symbols[s].name);
 		fclose(output);
 	}
 	return (int)(reg[4] & 0xFFu);

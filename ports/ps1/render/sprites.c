@@ -8,6 +8,7 @@
  */
 #include "sprites.h"
 
+#include "fast.h"
 #include "store.h"
 
 #include "../common/lz4_block.h"
@@ -19,6 +20,10 @@
 #define PAGES        22u
 #define NONE         0xFFFFu
 #define PACKED_RAW   0x8000u
+
+#ifdef __mips__
+void *fast_stack_left;
+#endif
 
 static struct sprite_frame frames[FRAMES];
 static uint16_t chain[CHAINS], newest, oldest, free_frame;
@@ -354,10 +359,34 @@ static const struct sprite_frame *shown(uint32_t index)
 	return used(index);
 }
 
+/* (rare, and it may go to the disc: not on the fast stack) */
+static struct { uint32_t address, flags; const struct sprite_frame *made; } wanted;
+
+static void load_wanted(void)
+{
+	wanted.made = frame_load(wanted.address, wanted.flags);
+}
+
+static __attribute__((noinline)) const struct sprite_frame *frame_missing(uint32_t address, uint32_t flags, bool soon)
+{
+	wanted.address = address;
+	wanted.flags = flags;
+	fast_stack_leave(load_wanted);
+	if (!wanted.made && !soon)
+	{
+		const uint32_t owner = store_owner();
+
+		/* A character is never gone while its frame is read: the one before stays for so long */
+		render_counts.sprites_late++;
+		if (owner < STORE_CHARACTERS && last_key[owner] && frames[last_index[owner]].key == last_key[owner] && !((last_key[owner] >> 24 ^ flags) & SPRITE_BITS8))
+			return shown(last_index[owner]);
+	}
+	return wanted.made && !soon ? shown((uint32_t)(wanted.made - frames)) : wanted.made;
+}
+
 const struct sprite_frame *sprite_frame_get(uint32_t address, uint32_t flags, bool soon)
 {
 	const uint32_t key = address | flags << 24;
-	const struct sprite_frame *made;
 
 #ifdef RENDER_HOST
 	render_used(key);
@@ -367,15 +396,5 @@ const struct sprite_frame *sprite_frame_get(uint32_t address, uint32_t flags, bo
 		{
 			return soon ? used(index) : shown(index);
 		}
-	made = frame_load(address, flags);
-	if (!made && !soon)
-	{
-		const uint32_t owner = store_owner();
-
-		/* A character is never gone while its frame is read: the one before stays for so long */
-		render_counts.sprites_late++;
-		if (owner < STORE_CHARACTERS && last_key[owner] && frames[last_index[owner]].key == last_key[owner] && !((last_key[owner] >> 24 ^ flags) & SPRITE_BITS8))
-			return shown(last_index[owner]);
-	}
-	return made && !soon ? shown((uint32_t)(made - frames)) : made;
+	return frame_missing(address, flags, soon);
 }

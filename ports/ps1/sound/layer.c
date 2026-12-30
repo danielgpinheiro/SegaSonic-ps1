@@ -59,6 +59,11 @@ static struct
 
 static void envelopes(void);
 static void keys_out(void);
+static void find_vibrating(void);
+
+/* Most passes find nothing to do, and only what they count moves on. 'quiet' of the next ones are known to; 'behind' went by
+   and are not counted yet */
+static uint32_t quiet, behind;
 
 static void start_program(void)
 {
@@ -66,21 +71,50 @@ static void start_program(void)
 	schedule.to_tick = TICK_PASSES;
 	schedule.until_batch = SOUND_BATCH;
 	sound_reset();
+	quiet = behind = 0;
+	find_vibrating();
 }
 
-/* Passes that find nothing to do are most of them: then only what they count moves on */
-static bool passes_idle(uint32_t count)
+/* The FM voices whose vibrato moves, a bit each: only a message or a command changes them */
+static uint32_t vibrating;
+
+static void find_vibrating(void)
 {
-	if (sound->midi_queue_count || asked.group || schedule.to_turn - (int32_t)(count * SOUND_PASS_PERIOD) <= 0)
-		return false;
-	for (const struct voice *voice = FM_VOICES_START; voice < VOICES_END; voice++)
+	uint32_t bit = 1u;
+
+	vibrating = 0;
+	for (const struct voice *voice = FM_VOICES_START; voice < VOICES_END; voice++, bit <<= 1)
 		if (voice->vibrato_depth)
-			return false;
-	schedule.to_turn -= (int32_t)(count * SOUND_PASS_PERIOD);
-	sound->vibrato_voice += count;
-	if (sound->vibrato_voice >= VOICES_END)
+			vibrating |= bit;
+}
+
+static void passes_count(void)
+{
+	if (!behind)
+		return;
+	schedule.to_turn -= (int32_t)(behind * SOUND_PASS_PERIOD);
+	for (sound->vibrato_voice += behind; sound->vibrato_voice >= VOICES_END;)
 		sound->vibrato_voice -= FM_VOICES;
-	return true;
+	behind = 0;
+}
+
+/* up to the sampled voices' turn or a voice whose vibrato moves */
+static uint32_t passes_quiet(void)
+{
+	uint32_t idle;
+
+	if (schedule.to_turn <= (int32_t)SOUND_PASS_PERIOD)
+		return 0;
+	idle = (uint32_t)(schedule.to_turn - 1) / SOUND_PASS_PERIOD;
+	if (vibrating)
+	{
+		uint32_t apart = 0;
+
+		for (uint32_t left = (vibrating | vibrating << FM_VOICES) >> (sound->vibrato_voice - FM_VOICES_START); !(left & 1u); left >>= 1)
+			apart++;
+		idle = apart < idle ? apart : idle;
+	}
+	return idle;
 }
 
 static void run_passes(uint32_t count)
@@ -99,14 +133,36 @@ static void run_passes(uint32_t count)
 		count -= here;
 		schedule.to_tick -= here;
 		if (asked.held)
+		{
+			passes_count();
 			schedule.to_turn -= (int32_t)(here * SOUND_PASS_PERIOD);
-		else if (!passes_idle(here))
-			for (; here; here--)
+			quiet = 0;
+			continue;
+		}
+		for (;;)
+		{
+			const bool changes = sound->midi_queue_count || asked.group;
+
+			if (!changes)
 			{
-				schedule.to_turn -= (int32_t)SOUND_PASS_PERIOD;
-				sound_main_loop();
+				const uint32_t idle = quiet < here ? quiet : here;
+
+				quiet -= idle;
+				behind += idle;
+				here -= idle;
 			}
+			if (!here)
+				break;
+			here--;
+			passes_count();
+			schedule.to_turn -= (int32_t)SOUND_PASS_PERIOD;
+			sound_main_loop();
+			if (changes)
+				find_vibrating();
+			quiet = passes_quiet();
+		}
 	}
+	passes_count();
 }
 
 void sound_batch(void)
@@ -256,6 +312,8 @@ static void sampled_sounding(uint8_t sounding)
 		if (!sampled[voice].at)
 		{
 			sound_counts.missing++;
+			sound_counts.missing_after = sound_counts.batches - sound_counts.set_batch;
+			sound_counts.missing_what = voice;
 			continue;
 		}
 		spu_start(voice, sampled[voice].at);
@@ -510,6 +568,8 @@ static void strike(uint32_t voice)
 	if (!at)
 	{
 		sound_counts.missing++;
+		sound_counts.missing_after = sound_counts.batches - sound_counts.set_batch;
+		sound_counts.missing_what = 0x10000u | (uint32_t)note.patch << 8 | ((uint32_t)note.pitch >> 8 & 0xFFu);
 		return;
 	}
 	if (!synth[voice].known)
@@ -840,6 +900,7 @@ static void song_leaves(uint32_t number)
 
 void sound_set_leaves(uint32_t common_end)
 {
+	sound_counts.set_batch = sound_counts.batches;
 	for (uint32_t number = 0; number < SEQUENCE_PLAYERS; number++)
 	{
 		const struct sequence_player *const player = &sound->sequence_players[number];

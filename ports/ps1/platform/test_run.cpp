@@ -101,6 +101,9 @@ static void over() {
     ps1_test.sound_longest = g_soundTime.longest;
     ps1_test.done = 1;
     ramsyscall_printf("SEGA TEST done, %u frames\n", static_cast<unsigned>(ps1_test.frames));
+    if (sound_counts.missing)
+        ramsyscall_printf("SEGA TEST the last note missing: %05x, %u batches after the set changed\n", static_cast<unsigned>(sound_counts.missing_what),
+                          static_cast<unsigned>(sound_counts.missing_after));
 }
 
 bool ps1::testFrames(void (*frame)()) {

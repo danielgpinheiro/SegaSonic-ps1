@@ -3,7 +3,7 @@
  *
  *    license:BSD-3-Clause
  *    A drawn cell is about 45 cycles, an empty one 20: a load from the RAM waits 5 to 6, so all but the cell, its place and its
- *    palette stays in registers. 'blocks' is in the scratchpad.
+ *    palette stays in registers. 'blocks' and 'run' are in the scratchpad (fast.h).
  */
 #include "cells.h"
 #include "tiles.h"
@@ -81,7 +81,7 @@
 .endif
 	bnez	some, 7f
 	sltiu	more, room, 5
-	beqz	more, 4f
+9:	beqz	more, 4f
 	andi	some, place, 15
 	/* the packet is full, or there is none */
 	beqz	head, 5f
@@ -119,8 +119,15 @@
 	addiu	to, to, 4 * \words
 	b	1b
 	addiu	room, room, -\words
-7:	/* mirrored: noted */
-	lw	some, CELL_TURNED(run)
+7:	/* mirrored: another tile, or noted */
+	srl	more, place, TILE_TURN_AT
+	andi	more, more, 3
+	bne	more, some, 8f
+	nop
+	addiu	place, place, 0x10
+	b	9b
+	sltiu	more, room, 5
+8:	lw	some, CELL_TURNED(run)
 	andi	more, x, 0xFFFF
 	sll	palette, palette, 16
 	or	palette, palette, more
@@ -137,14 +144,13 @@
 	.type	cells_run, @function
 	.ent	cells_run
 cells_run:
-	addiu	$sp, $sp, -32
-	sw	$s0, 0($sp)
-	sw	$s1, 4($sp)
-	sw	$s2, 8($sp)
-	sw	$s3, 12($sp)
-	sw	$s4, 16($sp)
-	sw	$s5, 20($sp)
-	sw	$s6, 24($sp)
+	sw	$s0, CELL_KEPT + 0(run)
+	sw	$s1, CELL_KEPT + 4(run)
+	sw	$s2, CELL_KEPT + 8(run)
+	sw	$s3, CELL_KEPT + 12(run)
+	sw	$s4, CELL_KEPT + 16(run)
+	sw	$s5, CELL_KEPT + 20(run)
+	sw	$s6, CELL_KEPT + 24(run)
 	lw	at_, CELL_AT(run)
 	lw	last, CELL_END(run)
 	lw	colours, CELL_COLOURS(run)
@@ -191,14 +197,14 @@ out:
 	sw	x, CELL_X(run)
 	sw	bit, CELL_BIT(run)
 	sw	whole, CELL_WHOLE(run)
-	lw	$s0, 0($sp)
-	lw	$s1, 4($sp)
-	lw	$s2, 8($sp)
-	lw	$s3, 12($sp)
-	lw	$s4, 16($sp)
-	lw	$s5, 20($sp)
-	lw	$s6, 24($sp)
+	lw	$s0, CELL_KEPT + 0(run)
+	lw	$s1, CELL_KEPT + 4(run)
+	lw	$s2, CELL_KEPT + 8(run)
+	lw	$s3, CELL_KEPT + 12(run)
+	lw	$s4, CELL_KEPT + 16(run)
+	lw	$s5, CELL_KEPT + 20(run)
+	lw	$s6, CELL_KEPT + 24(run)
 	jr	$ra
-	addiu	$sp, $sp, 32
+	nop
 	.end	cells_run
 	.size	cells_run, . - cells_run

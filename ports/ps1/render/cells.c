@@ -13,8 +13,8 @@ uint32_t cells_run(struct cell_run *run, const uint16_t *const *blocks)
 {
 	for (; run->at < run->end; run->at++, run->x += 16u, run->bit <<= 1)
 	{
-		const uint32_t cell = *run->at, place = blocks[cell >> 6 & 127u][cell & 63u];
-		uint32_t palette;
+		const uint32_t cell = *run->at;
+		uint32_t place = blocks[cell >> 6 & 127u][cell & 63u], palette;
 
 		if ((run->hidden & run->bit) || place == TILE_EMPTY)
 			continue;
@@ -23,7 +23,9 @@ uint32_t cells_run(struct cell_run *run, const uint16_t *const *blocks)
 			return 1;
 		if (place & TILE_WHOLE)
 			run->whole |= run->bit;
-		if (cell & 0xC000u)
+		if (cell & 0xC000u && (place >> TILE_TURN_AT & 3u) == cell >> 14)
+			place += 0x10u;
+		else if (cell & 0xC000u)
 		{
 			*run->turned++ = palette << 16 | (run->x & 0xFFFFu);
 			*run->turned++ = cell << 16 | place;

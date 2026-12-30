@@ -13,7 +13,10 @@
 #define SPU_FASTEST 0x3FFFu    /* 0x1000: 44100 values a second */
 
 #ifdef __mips__
-#define SPU_VOICE(voice, at) (*(volatile uint16_t *)(0xBF801C00u + (voice) * 16u + (at)))
+#ifndef SPU_REGISTERS    /* (elsewhere in the simulator: tools/ps1/sound/profile.py) */
+#define SPU_REGISTERS 0xBF801C00u
+#endif
+#define SPU_VOICE(voice, at) (*(volatile uint16_t *)(SPU_REGISTERS + (voice) * 16u + (at)))
 
 static inline void spu_volume(uint32_t voice, uint32_t left, uint32_t right)
 {
@@ -35,8 +38,8 @@ static inline void spu_start(uint32_t voice, uint32_t at)
 /* (the chip looks at them every other sample: two writes within 1,536 cycles are one, the second) */
 static inline void spu_keys_on(uint32_t voices)
 {
-	*(volatile uint16_t *)0xBF801D88u = (uint16_t)voices;
-	*(volatile uint16_t *)0xBF801D8Au = (uint16_t)(voices >> 16);
+	*(volatile uint16_t *)(SPU_REGISTERS + 0x188u) = (uint16_t)voices;
+	*(volatile uint16_t *)(SPU_REGISTERS + 0x18Au) = (uint16_t)(voices >> 16);
 }
 #else
 void spu_volume(uint32_t voice, uint32_t left, uint32_t right);

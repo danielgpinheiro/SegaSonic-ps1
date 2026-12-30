@@ -128,10 +128,10 @@ def parts_of(pens, bits8):
     return best
 
 
-def compressed(data):
+def compressed(data, larger=False):
     room = ctypes.create_string_buffer(len(data) * 2 + 64)
     size = lz4.LZ4_compress_HC(data, room, len(data), len(room), 12)
-    return room.raw[:size] if 0 < size < len(data) else None
+    return room.raw[:size] if 0 < size < len(data) or larger else None
 
 
 def convert(key):
