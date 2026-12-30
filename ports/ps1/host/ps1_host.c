@@ -124,8 +124,7 @@ static void write_graphics(void)
 
 void ps1_host_start(void)
 {
-	/* (the captions as the home version's window has them: ports/sdl/main.c does this at the same moment) */
-	console_prepare_sprites(game_sprites, GAME_SPRITES_SIZE);
+	/* (the English lines are in the sprites already: console_run_start) */
 	if (graphics_path)
 		write_graphics();
 #ifdef SEGASONIC_PS1

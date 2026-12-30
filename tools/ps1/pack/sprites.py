@@ -44,6 +44,12 @@ def make_graphics():
         program.build.run([tool, "--assets", program.ASSETS, "--ps1-graphics", GRAPHICS])
 
 
+def pens_ready():
+    global graphics
+    if graphics is None:
+        graphics = GRAPHICS.read_bytes()
+
+
 def seen_keys():
     """{(address, words, rows, bits8, opaque)} of phase 0's census (tools/ps1/census), for the ways a frame is drawn"""
     keys = set()
@@ -81,6 +87,26 @@ def pens_of(address, words, rows, bits8, opaque):
             column = pens[:, edge::each]
             column[column == end] = 0
     return pens
+
+
+ENGLISH_LINES = (*range(0x9F28, 0x9F90, 8), 0xA1B8, 0x65F0)    # console.c: Eggman's lines, in white (pen 1) with a black outline (pen 2)
+
+
+def check_lines():
+    """console_prepare_sprites makes them out of black letters in a box, once: a second time makes the outline white too"""
+    _, tables = program.pieces()
+    records = list(struct.iter_unpack("<4H", tables["sprite_frame_records"].data))
+    for frame in ENGLISH_LINES:
+        width, height, bank, address = records[frame >> 3]
+        address |= (bank >> 11 & 1 | bank >> 13 & 2) << 20 | (height & 0xF000) << 4
+        pens = pens_of(address, width // 8, height & 0xFF, False, False)
+        letters, outline = pens == 1, pens == 2
+        near = np.zeros_like(letters)
+        for down in (-1, 0, 1):
+            for across in (-1, 0, 1):
+                near |= np.roll(letters, (down, across), (0, 1))
+        if not letters.any() or not outline.any() or (outline & ~near).any() or (near & ~letters & ~outline)[1:-1, 1:-1].any():
+            sys.exit(f"the English line {frame:04X} is not white letters with a black outline")
 
 
 PARTS = 56    # sprites.h: SPARSE_PARTS
@@ -138,9 +164,7 @@ def compressed(data, larger=False):
 
 def convert(key):
     """(key, x, y, width, height, packed bytes, whether they are packed, its parts)"""
-    global graphics
-    if graphics is None:
-        graphics = GRAPHICS.read_bytes()
+    pens_ready()
     pens = pens_of(*key)
     rows, columns = np.flatnonzero(pens.any(1)), np.flatnonzero(pens.any(0))
     if not len(rows):
@@ -166,6 +190,8 @@ def ways(chunk):
 
 def main():
     make_graphics()
+    pens_ready()
+    check_lines()
     keys, seen = frames(), seen_keys()
     with ProcessPoolExecutor(6) as pool:
         made = [row for part in pool.map(ways, [keys[at:at + 64] for at in range(0, len(keys), 64)]) for row in part]
