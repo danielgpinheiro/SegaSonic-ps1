@@ -149,7 +149,7 @@ def scripts():
     for path in sorted(THROUGH.glob("*.txt")):
         made[f"through_{path.stem}"] = events, frames = through(path)
         # (the controls that clear a stage with Sonic do with the others: but for Icy Isle, which has its own plays)
-        if path.stem.endswith("_1p"):
+        if path.stem.endswith("_1p") and path.stem != "whole_1p":    # (the whole game is Sonic's: the others have each stage)
             for character in ("ray", "mighty"):
                 if not path.with_stem(f"{path.stem}-{character}").exists():
                     made[f"through_{path.stem}-{character}"] = with_character(events, character), frames + LATER
