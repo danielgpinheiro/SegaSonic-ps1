@@ -98,6 +98,7 @@ def master(folder, image, files):
         found = lying(image)
         return b"SSFT" + struct.pack("<I", len(NAMES)) + b"".join(struct.pack("<2I", *found.get(name, (0, 0))) for name in NAMES)
 
+    image.unlink(missing_ok=True)    # (mkpsxiso writes over an image and leaves in the licence's sectors what was there)
     table = make()
     (work / "FILES.TBL").write_bytes(table.ljust(2048, b"\0"))
     if make() != table:
