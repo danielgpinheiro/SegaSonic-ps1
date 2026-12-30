@@ -73,13 +73,18 @@ static void clut_read(uint32_t clut, uint32_t page, struct gpu_cost *cost)
 	cost->ticks += page >> 7 & 1u ? 256u : 16u;
 }
 
-/* a textured shape, a texel every (du, dv) / 4096 */
-static void shape(int x0, int y0, int w, int h, uint32_t u0, uint32_t v0, int du, int dv, uint32_t page, uint32_t clut, bool blend,
+/* A textured shape, a texel every (du, dv) / 4096. A quad is two triangles, and the lower one counts its lines from its own corner,
+   the last line's 'v1' (as DuckStation's gpu_sw_rasterizer.inl) */
+static void shape(int x0, int y0, int w, int h, uint32_t u0, uint32_t v0, int du, int dv, bool quad, uint32_t v1, uint32_t page, uint32_t clut, bool blend,
 	struct gpu_cost *cost)
 {
+	const int64_t slope = quad ? -((((int64_t)w << 32) + h - 1) / h) : 0;
+
 	for (int y = 0; y < h; y++)
 	{
 		const int line = y0 + y + state.y;
+
+		const int split = quad ? (int)((((int64_t)w << 32) + ((int64_t)1 << 32) - (1 << 11) + y * slope) >> 32) : w;
 
 		if (line < state.top || line > state.bottom)
 			continue;
@@ -90,7 +95,7 @@ static void shape(int x0, int y0, int w, int h, uint32_t u0, uint32_t v0, int du
 			if (column < state.left || column > state.right)
 				continue;
 			cost->pixels++;
-			put(column, line, texel(page, clut, (uint32_t)(((int)(u0 << 12) + 2048 + x * du) >> 12) & 255u, (uint32_t)(((int)(v0 << 12) + 2048 + y * dv) >> 12) & 255u),
+			put(column, line, texel(page, clut, (uint32_t)(((int)(u0 << 12) + 2048 + x * du) >> 12) & 255u, (uint32_t)((x < split ? (int)(v0 << 12) + 2048 + y * dv : (int)(v1 << 12) + 2048 - (h - y) * dv) >> 12) & 255u),
 				blend, page);
 		}
 	}
@@ -156,7 +161,7 @@ static uint32_t command(const uint32_t *at, uint32_t left, struct gpu_cost *cost
 			cost->rects++;
 			if (at[2] & 1u)
 				cost->wrong++;    /* (a console draws an odd first column wrong) */
-			shape(x, y, w, h, at[2] & 255u, at[2] >> 8 & 255u, 4096, 4096, state.page, at[2] >> 16, blend, cost);
+			shape(x, y, w, h, at[2] & 255u, at[2] >> 8 & 255u, 4096, 4096, false, 0, state.page, at[2] >> 16, blend, cost);
 			return code < 0x70u ? 4 : 3;
 		}
 		case 0x2D: case 0x2F:
@@ -176,7 +181,7 @@ static uint32_t command(const uint32_t *at, uint32_t left, struct gpu_cost *cost
 			cost->ticks += 262u + 2u * pixels + (blend ? pixels / 2u : 0u);
 			cost->quads++;
 			state.page = (state.page & ~0x1FFu) | (page & 0x1FFu);
-			shape(x0, y0, x1 - x0, y1 - y0, (uint32_t)u0, (uint32_t)v0, (u1 - u0) * 4096 / (x1 - x0), (v1 - v0) * 4096 / (y1 - y0), page, at[2] >> 16, blend, cost);
+			shape(x0, y0, x1 - x0, y1 - y0, (uint32_t)u0, (uint32_t)v0, (u1 - u0) * 4096 / (x1 - x0), (v1 - v0) * 4096 / (y1 - y0), true, (uint32_t)v1, page, at[2] >> 16, blend, cost);
 			return 9;
 		}
 		default: return 0;

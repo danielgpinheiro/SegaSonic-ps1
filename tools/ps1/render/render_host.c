@@ -3,7 +3,8 @@
  *
  *    license:BSD-3-Clause
  *    --ps1-render DATA OUT [EVERY]: DATA is build/ps1pack. Each frame is drawn both ways; OUT gets 32 numbers a frame (render.py names
- *    them). --ps1-render-missing PATH: what the sets lack, a line each: the set, what it is, its number. --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
+ *    them). --ps1-render-hashes PATH: a line every 32 frames: the frame, its picture's hash as the console's test build makes it,
+ *    whether the display is on. --ps1-render-missing PATH: what the sets lack, a line each: the set, what it is, its number. --ps1-render-at FRAME PATH writes both pictures of a frame (320 x 224, 15 bits, the game's then the PS1's).
  */
 #include "render_host.h"
 
@@ -21,17 +22,20 @@
 #include <string.h>
 
 #define SETS   19u
+#define WORDS  16384u
 #define SHOTS  64
 
 static const char *data_path;
 static FILE *output;
 static void (*draw_shown)(void), (*sprites_out)(void);
 static uint8_t *tiles[SETS], *sprites[SETS];
-static uint32_t set = ~0u, wanted_set, picture, every = 1;
+static uint32_t sprite_bytes[SETS];
+static uint32_t set = ~0u, picture, every = 1;
 static struct { long frame; const char *path; } shots[SHOTS];
 static int shot_count;
 
 static const char *missing_path;
+static FILE *hashes;
 static uint32_t missing[4096][3], missing_count;
 
 void render_missing(bool sprite, uint32_t which)
@@ -47,7 +51,7 @@ void render_missing(bool sprite, uint32_t which)
 	}
 }
 
-static uint8_t *load(const char *format, uint32_t number)
+static uint8_t *load(const char *format, uint32_t number, uint32_t *bytes)
 {
 	char name[1024];
 	FILE *file;
@@ -67,6 +71,8 @@ static uint8_t *load(const char *format, uint32_t number)
 	if (fread(data, 1, (size_t)size, file) != (size_t)size)
 		exit(1);
 	fclose(file);
+	if (bytes)
+		*bytes = (uint32_t)size;
 	return data;
 }
 
@@ -79,20 +85,18 @@ static void set_load(void)
 {
 	static uint8_t work[8192];
 
-	wanted_set = game->system_mode >= 4 && game->system_mode <= 6 && game->stage < SETS - 1u ? game->stage : SETS - 1u;
-	/* (the mode changes a frame before the game turns the picture off to put the next one up) */
-	if (wanted_set == set || (set != ~0u && video_state.settings.display_on))
+	if (!render_set_changes(set == ~0u))
 		return;
 	if (set == ~0u)
-		render_sprites_all(load("%s/disc/SPR_ALL.BIN", 0));
-	set = wanted_set;
+		render_sprites_all(load("%s/disc/SPR_ALL.BIN", 0, NULL));
+	set = render_set();
 	if (!tiles[set])
 	{
-		tiles[set] = load("%s/tiles_%02x.bin", set);
-		sprites[set] = load("%s/disc/SPR_%02X.BIN", set);
+		tiles[set] = load("%s/tiles_%02x.bin", set, NULL);
+		sprites[set] = load("%s/disc/SPR_%02X.BIN", set, &sprite_bytes[set]);
 	}
 	render_tiles_set(tiles[set], work);
-	render_sprites_set(sprites[set]);
+	render_sprites_set(sprites[set], sprite_bytes[set]);
 }
 
 static uint32_t apart(int a, int b)
@@ -121,7 +125,7 @@ static void on_shown(void)
 		gpu_upload(up->from, up->x, up->y, up->w, up->h);
 		uploaded += up->w * up->h * 2u;
 	}
-	gpu_run(render_packets[0], made->list, &cost);
+	gpu_run(render_packets, made->list, &cost);
 	pixels = picture_frame(&width);
 	for (int y = 0; y < RENDER_HEIGHT; y++)
 		for (int x = 0; x < RENDER_WIDTH; x++)
@@ -180,6 +184,16 @@ static void on_shown(void)
 				fclose(file);
 			}
 		}
+	/* (as ports/ps1/platform/gpu.cpp's gpuPictureHash) */
+	if (hashes && row[0] % 32u == 0u)
+	{
+		uint32_t hash = 0x811C9DC5u;
+
+		for (int y = 0; y < RENDER_HEIGHT; y++)
+			for (int x = 0; x < RENDER_WIDTH; x += 2)
+				hash = (hash ^ (both[1][y][x] | (uint32_t)both[1][y][x + 1] << 16)) * 0x01000193u;
+		fprintf(hashes, "%u %08x %u\n", (unsigned)row[0], (unsigned)hash, (unsigned)video_state.settings.display_on);
+	}
 	picture ^= 1u;
 }
 
@@ -202,6 +216,12 @@ int render_host_option(int argc, char **argv, int *index)
 	if (strcmp(argv[*index], "--ps1-render-missing") == 0 && *index + 1 < argc)
 	{
 		missing_path = argv[++*index];
+		return 1;
+	}
+	if (strcmp(argv[*index], "--ps1-render-hashes") == 0 && *index + 1 < argc)
+	{
+		if (!(hashes = fopen(argv[++*index], "w")))
+			return -1;
 		return 1;
 	}
 	if (strcmp(argv[*index], "--ps1-render-at") == 0 && *index + 2 < argc && shot_count < SHOTS)
@@ -228,12 +248,15 @@ void render_host_start(void)
 	game_hooks.frame_shown = on_shown;
 	game_hooks.sprites_due = on_sprites_due;
 	render_power_on();
+	render_memory(malloc(2u * WORDS * 4u), WORDS, malloc(45056u), 45056u);
 }
 
 void render_host_end(void)
 {
 	if (output)
 		fclose(output);
+	if (hashes)
+		fclose(hashes);
 	if (missing_path)
 	{
 		FILE *file = fopen(missing_path, "w");

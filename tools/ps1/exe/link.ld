@@ -55,9 +55,12 @@ SECTIONS
 	__room = __bss_end;
 	__room_end = __room + ALIGN(ROOM_BYTES, 2048);
 STAGES
-	__heap_base = __room_end;
-	__heap_start = __room_end;
-	ASSERT(__heap_start + HEAP_LEAST <= __ram_top, "the program is too large for the RAM")
+	/* the pictures' data, then psyqo's heap */
+	__arena_start = __room_end;
+	__arena_end = __ram_top - HEAP_LEAST;
+	__heap_base = __arena_end;
+	__heap_start = __arena_end;
+	ASSERT(__arena_start + 0x40000 <= __arena_end, "the program is too large for the RAM")
 	.scratchpad 0x1F800000 (NOLOAD) : { *(.scratchpad) } > scratch
 	/DISCARD/ : { *(.reginfo) *(.MIPS.abiflags) *(.comment) *(.pdr) *(.gnu.attributes) *(.note.GNU-stack) *(.eh_frame*) *(.gnu.lto_*) *(.gnu_debuglink)
 		*(.rel.*) *(.rela.*) *(.plt) *(.iplt) }

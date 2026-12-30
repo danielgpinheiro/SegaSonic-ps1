@@ -27,10 +27,10 @@ PREFIX = build.PREFIX
 CPP = ["-std=c++20", "-march=mips1", "-mabi=32", "-EL", "-fno-pic", "-mno-shared", "-mno-abicalls", "-mfp32", "-mno-llsc", "-fno-stack-protector",
        "-ffreestanding", "-ffunction-sections", "-fdata-sections", "-mno-gpopt", "-G0", "-fomit-frame-pointer", "-fno-builtin", "-fno-strict-aliasing",
        "-Wno-attributes", "-Wall", "-fno-exceptions", "-fno-rtti", "-DSEGASONIC_CONSOLE", "-DSEGASONIC_PS1", "-DSEGASONIC_VIDEO_PACKED"]
-CPP_INCLUDES = ["build/ps1", "ports/ps1/platform", "ports/ps1/test", "runtime/include", "console", "build/nugget", "build/nugget/third_party/EASTL/include",
+CPP_INCLUDES = ["build/ps1", "ports/ps1/platform", "ports/ps1/test", "runtime/include", "runtime/src", "src", "console", "build/nugget", "build/nugget/third_party/EASTL/include",
                 "build/nugget/third_party/EABase/include/Common"]
 OWN_NAMES = ("-Dsnprintf=game_snprintf", "-Dvsnprintf=game_vsnprintf")    # (the SDK has its own)
-HEAP_LEAST = 32 * 1024
+HEAP_LEAST = 16 * 1024
 
 
 def nugget():
@@ -109,6 +109,7 @@ def program(kind, ram=2):
     data, resident = blocks.make(objects)
     build.run([PREFIX + "objcopy", f"--weaken-symbols={blocks.VARIABLES}", of_tables, weak])
     objects[objects.index(of_tables)] = weak
+    objects += build.compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.c"], "render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"), out=OUT / kind)
     platform = sorted((ROOT / "ports/ps1/platform").glob("*.cpp")) + sorted((ROOT / "ports/ps1/platform").glob("*.S"))
     objects += build.compile_all(platform, "platform", ("-Os", *define, *flags_of_compiler()), out=OUT / kind, base=CPP, includes=CPP_INCLUDES)
     gcc = build.run([PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-print-libgcc-file-name"]).stdout.strip()
@@ -137,7 +138,7 @@ def symbols(elf):
 def said(folder):
     """what of the RAM is taken"""
     sizes, names = sections(folder / "segasonic.elf"), symbols(folder / "segasonic.elf")
-    left = names["__ram_top"] - names["__heap_start"]
+    left = names["__arena_end"] - names["__arena_start"]
     return (f"{folder.name}: text {sizes['.text'] / 1024:.0f} KB, constants {sizes['.rodata'] / 1024:.0f}, data {sizes['.data'] / 1024:.0f}, "
             f"state {sizes['.bss'] / 1024:.0f}, a stage's room {(names['__room_end'] - names['__room']) / 1024:.0f}, left {left / 1024:.0f} KB")
 

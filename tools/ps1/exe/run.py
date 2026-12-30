@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Plays the tests' scripts on the PS1's program in an emulator, without a window or sound, and compares the state's hashes with the
-references of the home version (make test-home). Usage: run.py [--on redux|duckstation] [--ram 2|8] [--jobs N] [--no-build] [SCRIPT ...]
+references of the home version (make test-home). Usage: run.py [--pictures] [--on redux|duckstation] [--ram 2|8] [--jobs N] [--no-build] [SCRIPT ...]
   redux        the stock PCSX-Redux with OpenBIOS, each run its own instance in build/ps1/run
   duckstation  the workspace's DuckStation without a window, with the SCPH-101's BIOS: one at a time, and only when no other runs
 Exit 0 when all are the same."""
@@ -23,7 +23,7 @@ EMU = ROOT.parent.parent / "emu"
 RUNS = ROOT / "build/ps1/run"
 REDUX = Path("/Applications/PCSX-Redux.app/Contents/MacOS/PCSX-Redux")
 DUCK = EMU / "duckstation-gh3-headless/duckstation-regtest"
-HEAD, EVERY = 11, 32    # struct ps1_test_run (test_run.hh)
+HEAD, EVERY = 17, 32    # struct ps1_test_run (test_run.hh)
 
 LUA = """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
@@ -80,26 +80,76 @@ def said(folder):
     return " | ".join(lines[-4:])[-600:]
 
 
-def check(name, folder, at):
+def drawn(name, folder):
+    """{frame: its picture's hash} as the renderer makes them on the host with the model of the GPU"""
+    path = folder / "expected.txt"
+    build = ROOT / "build"
+    make.build.run([build / "bin/segasonic_ps1_headless", "--ps1-input", disc.SCRIPTS / f"{name}.ssi", "--assets", build / "bin/segasonic.assets",
+                    "--ps1-render", build / "ps1pack", "/dev/null", "--ps1-render-hashes", path])
+    return {int(frame): int(value, 16) for frame, value, _ in map(str.split, path.read_text().splitlines())}
+
+
+def check(name, folder, at, expected=None):
     """(whether all is the same, a line of it)"""
     path = folder / "ram.bin"
     if not path.exists():
         return False, f"no memory from the emulator: {said(folder)}"
     ram = path.read_bytes()
     at &= 0x1FFFFFFF
-    magic, done, frames, wanted, stack, fiber, heap, cd_lines, sectors, skipped, retried = struct.unpack_from(f"<{HEAD}I", ram, at)
+    magic, done, frames, wanted, stack, fiber, heap, cd_lines, sectors, skipped, retried, *counts = struct.unpack_from(f"<{HEAD}I", ram, at)
     if magic != 0x52545353:
         return False, f"the test did not start: {said(folder)}"
     hashes = struct.unpack_from("<1024I", ram, at + 4 * HEAD)
-    lines = sorted(struct.unpack_from(f"<{max(frames, 1)}H", ram, at + 4 * HEAD + 4096))
+    pictures = struct.unpack_from("<1024I", ram, at + 4 * HEAD + 4096)
+    lines, draw = (sorted(struct.unpack_from(f"<{max(frames, 1)}B", ram, at + 4 * HEAD + 8192 + 16384 * of)) for of in (0, 1))
+    most, over, draw_most, late, missing, full = counts
     reference = (ROOT / "build/ps1test/reference" / f"{name}.compact").read_text().splitlines()
     apart = next((frame for frame in range(0, frames, EVERY) if hashes[frame // EVERY] != int(reference[frame].split()[0], 16)), None)
     good = done == 1 and apart is None and frames == wanted and frames > 0
     of = len(lines)
+    seen = ""
+    if expected is not None:
+        there = [(frame, value) for frame, value in expected.items() if frame // EVERY < 1024 and pictures[frame // EVERY]]
+        other = [frame for frame, value in there if pictures[frame // EVERY] != value]
+        good = good and not other and len(there) > 0
+        seen = (f"; {len(there) - len(other)} of {len(there)} pictures the same{f' (not {other[:8]})' if other else ''}; a list: median {draw[of // 2]}, 95 % {draw[of * 95 // 100]}, "
+                f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}, missing {missing}, full {full}")
     return good, (f"{frames} of {wanted} frames, {'the same' if apart is None else f'apart at frame {apart}'}; lines a frame: median {lines[of // 2]}, 95 % "
-                  f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {lines[-1]}, over a field {sum(line > 263 for line in lines)}; disc {sectors} sectors in "
+                  f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {most}, over a field {over}{seen}; disc {sectors} sectors in "
                   f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}; free of the stacks {stack} and {fiber}, heap {heap}"
                   + ("" if good else f"; {said(folder)}"))
+
+
+def show(name, frame, folder, at):
+    """build/ps1render/NAME-FRAME-console.png: the host's model of the picture, DuckStation's, where they differ"""
+    sys.path.insert(0, str(ROOT / "tools/ps1/render"))
+    import numpy as np
+    import render
+    mine = RUNS / f"show-{name}"
+    shutil.rmtree(mine, ignore_errors=True)
+    mine.mkdir(parents=True)
+    names = make.symbols(folder / "segasonic.elf")
+    exe = folder / "segasonic.exe"
+    kept = exe.read_bytes()
+    place = names["ps1_test_show"] - 0x80010000 + 0x800
+    exe.write_bytes(kept[:place] + struct.pack("<I", frame) + kept[place + 4:])
+    try:
+        image = disc.test(folder, name, True)
+    finally:
+        exe.write_bytes(kept)
+    duckstation(name, image, at, mine, 3000 + frame * 2, 2)
+    render.play(name, [(frame, mine / "host.raw")])
+    host = np.fromfile(mine / "host.raw", np.uint16)[render.SCREEN:2 * render.SCREEN].reshape(224, 320) & 0x7FFF
+    start = names["__arena_start"] & 0x1FFFFFFF
+    console = np.frombuffer((mine / "ram.bin").read_bytes()[start:start + 2 * render.SCREEN], np.uint16).reshape(224, 320) & 0x7FFF
+    other = host != console
+    path = render.OUT / f"{name}-{frame}-console.png"
+    render.png(path, np.concatenate([render.rgb(host), render.rgb(console), np.repeat((other * 255).astype(np.uint8)[..., None], 3, 2)], 1))
+    ys, xs = np.nonzero(other)
+    print(f"{path}: {other.sum()} pixels differ" + (f", x {xs.min()}-{xs.max()}, y {ys.min()}-{ys.max()}; first {[(int(x), int(y), hex(host[y, x]), hex(console[y, x])) for x, y in list(zip(xs, ys))[:6]]}" if other.any() else ""))
+    shutil.rmtree(mine)
+    image.unlink()
+    image.with_suffix(".cue").unlink()
 
 
 def main():
@@ -109,7 +159,9 @@ def main():
     asked.add_argument("--jobs", type=int, default=10)
     asked.add_argument("--no-build", action="store_true")
     asked.add_argument("--keep", action="store_true")
+    asked.add_argument("--pictures", action="store_true", help="draw too, and compare the pictures with the host's")
     asked.add_argument("scripts", nargs="*")
+    asked.add_argument("--show", nargs=2, metavar=("SCRIPT", "FRAME"))
     asked = asked.parse_args()
     names = asked.scripts or sorted(path.stem for path in disc.SCRIPTS.glob("*.ssi"))
     folder = make.OUT / ("test" if asked.ram == 2 else f"test{asked.ram}")
@@ -117,6 +169,8 @@ def main():
         make.program("test", asked.ram)
     print(make.said(folder), flush=True)
     at = make.symbols(folder / "segasonic.elf")["ps1_test"]
+    if asked.show:
+        return show(asked.show[0], int(asked.show[1]), folder, at)
     wrong, mastering = 0, threading.Lock()
 
     def one(name):
@@ -124,14 +178,14 @@ def main():
         shutil.rmtree(mine, ignore_errors=True)
         mine.mkdir(parents=True)
         with mastering:
-            image = disc.test(folder, name)
+            image = disc.test(folder, name, asked.pictures)
         frames = struct.unpack_from("<I", (disc.SCRIPTS / f"{name}.ssi").read_bytes(), 4)[0]
         since = time.time()
         try:
-            {"redux": redux, "duckstation": duckstation}[asked.on](name, image, at, mine, 3000 + frames if asked.on == "redux" else 1500 + frames * 6 // 10, asked.ram)
+            {"redux": redux, "duckstation": duckstation}[asked.on](name, image, at, mine, 3000 + frames if asked.on == "redux" else (4000 + frames * 2 if asked.pictures else 1500 + frames * 6 // 10), asked.ram)
         except subprocess.TimeoutExpired:
             return False, f"{name}: out of time; {said(mine)}"
-        good, line = check(name, mine, at)
+        good, line = check(name, mine, at, drawn(name, mine) if asked.pictures else None)
         if good and not asked.keep:
             shutil.rmtree(mine)
             image.unlink()

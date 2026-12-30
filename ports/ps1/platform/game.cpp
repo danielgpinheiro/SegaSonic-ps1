@@ -5,6 +5,7 @@
  */
 #include "cd.hh"
 #include "fiber.hh"
+#include "gpu.hh"
 #include "pads.hh"
 #include "platform.hh"
 #include "test_run.hh"
@@ -70,10 +71,13 @@ void function_not_here(void) { ps1::stop(0xF0F0F0F0u, s_loaded); }
 void ps1::gameStart() {
     game_hooks.controls_update = testOpen() ? testControls : padsFrame;
     game_hooks.frame_done = frameDone;
+    gpuStart();
     fiberStart(play);
 }
 
 void ps1::gameFrame() {
     if (testFrames(fiberResume)) return;
+    /* (psyqo has just turned the pictures: with parity 0 it shows the lower one) */
+    gpuSend(g_gpu->getParity() ^ 1u);
     fiberResume();
 }

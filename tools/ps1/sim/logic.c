@@ -20,6 +20,70 @@
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+#ifdef SIM_DRAW
+/* with the renderer, for its cost (tools/ps1/render/speed.py): the fifth argument is build/ps1pack, and a frame's seventh word is the
+   cycles its list took; the profile's cycles are of the lists alone when nothing else is asked for */
+#include "../../../ports/ps1/render/render.h"
+
+static char data_path[256];
+static uint32_t draw_cycles;
+
+void render_upload_now(const void *from, uint32_t x, uint32_t y, uint32_t w, uint32_t h) { (void)from; (void)x; (void)y; (void)w; (void)h; }
+void render_missing(bool sprite, uint32_t which) { (void)sprite; (void)which; }
+
+static uint8_t *file_of(const char *kind, uint32_t *bytes)
+{
+	static const char digits[] = "0123456789ABCDEF";
+	const uint32_t set = render_set();
+	char path[300];
+	uint8_t *data;
+	FILE *file;
+	uint32_t at;
+
+	strcpy(path, data_path);
+	strcat(path, "/disc/");
+	strcat(path, kind);
+	at = (uint32_t)strlen(path);
+	path[at] = digits[set >> 4];
+	path[at + 1u] = digits[set & 15u];
+	strcpy(path + at + 2u, ".BIN");
+	if (!(file = fopen(path, "rb")))
+		exit(5);
+	fseek(file, 0, SEEK_END);
+	*bytes = (uint32_t)ftell(file);
+	fseek(file, 0, SEEK_SET);
+	data = malloc(*bytes + 8u);
+	fread(data, 1, *bytes, file);
+	fclose(file);
+	return data;
+}
+
+static void on_shown(void)
+{
+	static uint32_t packets[2 * 16384], picture;
+	static uint8_t unpack[45056], work[8192];
+	static bool loaded;
+	uint32_t bytes, before;
+
+	if (render_set_changes(!loaded))
+	{
+		loaded = true;
+		render_memory(packets, 16384, unpack, sizeof unpack);
+		render_tiles_set(file_of("TILES_", &bytes), work);
+		{
+			uint8_t *const sprites = file_of("SPR_", &bytes);
+
+			render_sprites_set(sprites, bytes);
+		}
+	}
+	before = sim_call(0, 0, 0, SIM_CYCLES);
+	render_picture((int)picture, console_bitmap_hidden());
+	draw_cycles = sim_call(0, 0, 0, SIM_CYCLES) - before;
+	picture ^= 1u;
+}
+#endif
 
 /* (the sound program is not here) */
 void platform_sound_start(void) {}
@@ -70,7 +134,11 @@ static void on_frame_done(void)
 	row[4] = sim_call(0, 0, 0, SIM_CYCLES) - cycles_before;
 	row[5] = sim_call(0, 0, 0, SIM_INSTRUCTIONS) - instructions_before;
 	row[0] = state_compact_hash(&row[1]);
+#ifdef SIM_DRAW
+	row[6] = draw_cycles;
+#else
 	row[6] = video_hash();
+#endif
 	fwrite(row, 1, sizeof row, output);
 	if (++frames_run >= frames_wanted && state_file)
 	{
@@ -112,8 +180,15 @@ int main(void)
 	if (sim_call(3, (uint32_t)text, sizeof text, SIM_ARGUMENT))
 		for (frames_wanted = 0u, size = 0u; text[size]; size++)
 			frames_wanted = frames_wanted * 10u + (uint32_t)(text[size] - '0');
+#ifdef SIM_DRAW
+	sim_call(4, (uint32_t)data_path, sizeof data_path, SIM_ARGUMENT);
+	render_power_on();
+	game_hooks.frame_shown = on_shown;
+	game_hooks.sprites_due = render_sprites_due;
+#else
 	if (sim_call(4, (uint32_t)path, sizeof path, SIM_ARGUMENT))
 		state_file = fopen(path, "wb");
+#endif
 	game_hooks.controls_update = on_controls;
 	game_hooks.frame_done = on_frame_done;
 	game_power_on();

@@ -11,8 +11,10 @@
 #include "render.h"
 
 #include "../common/lz4_block.h"
+#include "cells.h"
 #include "packets.h"
 #include "sprites.h"
+#include "tiles.h"
 #include "video/frame.h"
 #include "video/native.h"
 
@@ -23,14 +25,7 @@
 #define NO_OFFSETS      2u
 #define SLOTS           5u         /* ways a palette is made in one picture: its colour offsets, and bit 15 or not */
 
-#define TILE_PAGES      9u
-#define TILE_PAGE_X(n)  (960u - (n) * 64u)
-#define TILE_PAGE_Y     256u
 #define TILE_BLOCKS     64u        /* of 64 tiles' numbers in a set */
-#define TILE_EMPTY      0u
-#define TILE_ABSENT     1u         /* not of this set */
-#define TILE_HERE       0x8000u    /* then its page in bits 8-11 and its place there */
-#define TILE_WHOLE      0x4000u    /* no hole in it */
 
 #define TEXT_X          320u       /* 512 characters: 256 x 128 pixels */
 #define TEXT_Y          256u
@@ -41,10 +36,11 @@
 #define LEVELS          (2 * VIDEO_MIX_LAYERS + 1)
 #define SPRITES_MOST    256u
 #define CLIPS_MOST      32u
-#define REGIONS_MOST    256u
+#define REGIONS_MOST    512u
 
 struct render_counts render_counts;
-uint32_t render_packets[2][PACKET_ROOM];
+uint32_t *render_packets;
+static uint32_t packet_words;
 uint32_t *packet_at, *packet_end;
 struct strand uploads_strand;
 
@@ -585,6 +581,7 @@ static uint32_t find_regions(const struct video_visibility *layer, uint32_t sele
 
 static uint8_t tile_block[4u << 7];                    /* by bank and a tile's number / 64: its block of places, 0 none */
 static uint16_t tile_place[TILE_BLOCKS][64];           /* block 0: none of them here */
+static uint32_t fast_bank = ~0u;                       /* whose blocks are in the fast memory */
 
 void render_tiles_set(const uint8_t *file, uint8_t *work)
 {
@@ -594,10 +591,12 @@ void render_tiles_set(const uint8_t *file, uint8_t *work)
 	const uint8_t *at = kinds + ((count + 3u) & ~3u);
 	uint32_t blocks = 1, pages = (count + 255u) / 256u;
 
+	fast_bank = ~0u;
+
 	memset(tile_block, 0, sizeof tile_block);
 	for (uint32_t i = 0; i < 64u; i++)
 		tile_place[0][i] = TILE_ABSENT;
-	sprites_room_take(TILE_PAGE_X(TILE_PAGES - 1u), TILE_PAGE_Y, TILE_PAGES * 64u, 256u, false);
+	sprites_room_take(TILE_PAGE_X(TILE_PAGES - 1), TILE_PAGE_Y, TILE_PAGES * 64, 256u, false);
 	sprites_room_take(TILE_PAGE_X(pages - 1u), TILE_PAGE_Y, pages * 64u, 256u, true);
 	for (uint32_t i = 0; i < count; i++)
 	{
@@ -609,7 +608,7 @@ void render_tiles_set(const uint8_t *file, uint8_t *work)
 				tile_place[blocks][other] = TILE_ABSENT;
 			tile_block[block] = (uint8_t)blocks++;
 		}
-		tile_place[tile_block[block]][numbers[i] & 63u] = (uint16_t)(kinds[i] & 1u ? TILE_EMPTY : TILE_HERE | i | (kinds[i] & 2u ? TILE_WHOLE : 0u));
+		tile_place[tile_block[block]][numbers[i] & 63u] = (uint16_t)(kinds[i] & 1u ? TILE_EMPTY : TILE_HERE | (i & 15u) << 4 | (i & 0xF0u) << 8 | i >> 8 | (kinds[i] & 2u ? TILE_WHOLE : 0u));
 	}
 	/* pieces of 64 tiles, 8 bytes a row one tile under the other: a strip of 4 halfwords x 256 lines holds 16 */
 	for (uint32_t first = 0; first < count; first += 64u)
@@ -627,15 +626,22 @@ void render_tiles_set(const uint8_t *file, uint8_t *work)
 	}
 }
 
-/* The cells of a page that are not mirrored, by the page of their texture: a packet for some of them */
-struct page_run
+/* what the loops over the cells look at most, in the CPU's fast memory: the current bank's 128 blocks of places */
+#ifdef __mips__
+#define FAST_BLOCKS ((const uint16_t **)0x1F800000u)
+#else
+static const uint16_t *fast_blocks[128];
+#define FAST_BLOCKS fast_blocks
+#endif
+/* (a bank's 128 blocks) */
+static void bank_choose(uint32_t bank)
 {
-	struct strand strand;
-	uint32_t *to;
-	uint32_t *head;
-	uint32_t left;       /* words */
-	bool started;
-};
+	if (bank == fast_bank)
+		return;
+	fast_bank = bank;
+	for (uint32_t i = 0; i < 128u; i++)
+		FAST_BLOCKS[i] = tile_place[tile_block[bank | i]];
+}
 
 /* Where the planes drawn so far, which are over those to come, leave nothing to see: whole tiles, by the cells of the first
    of them. The game's two halves of a stage's floor scroll as one or nearly so, and many of the lower one's cells fall away */
@@ -657,6 +663,8 @@ struct cover_use
 };
 
 /* 'whole': the plane is seen in all of the picture */
+static bool cover_wanted;    /* another plane is under the one being drawn */
+
 static struct cover_use cover_start(bool whole, bool mixes, uint32_t x_start, uint32_t x_step, uint32_t y_start, uint32_t y_step)
 {
 	struct cover_use use = { false, false, x_start & 0xFFFFFFu, y_start & 0xFFFFFFu };
@@ -666,7 +674,7 @@ static struct cover_use cover_start(bool whole, bool mixes, uint32_t x_start, ui
 	if (!cover.any)
 	{
 		/* (one that mixes leaves what is under it to see) */
-		if (mixes)
+		if (mixes || !cover_wanted)
 			return use;
 		cover.any = true;
 		cover.x_step = x_step;
@@ -685,7 +693,7 @@ static struct cover_use cover_start(bool whole, bool mixes, uint32_t x_start, ui
 		return use;
 	}
 	use.looks = cover.x_step == x_step && cover.y_step == y_step;
-	use.marks = use.looks && !mixes && cover.x_in == use.x_in && cover.y_in == use.y_in;
+	use.marks = use.looks && cover_wanted && !mixes && cover.x_in == use.x_in && cover.y_in == use.y_in;
 	return use;
 }
 
@@ -721,30 +729,33 @@ struct plane_draw
 	uint32_t bank;               /* of tiles, in blocks of 64 */
 	uint32_t pages[4];           /* the first cell of each */
 	struct strand turned;        /* quads */
-	struct page_run run[TILE_PAGES];
+	struct strand cells;         /* rectangles */
+	struct cell_run run;
 };
 
-static void run_close(struct page_run *run)
+/* The packet the rectangles go in is the last thing in the packets' memory while the loop runs: whoever else wants of it
+   ends it first */
+static void cells_close(struct plane_draw *draw)
 {
-	if (run->head)
-		*run->head = (*run->head & 0xFFFFFFu) | (PACKET_WORDS - run->left) << 24;
+	struct cell_run *const run = &draw->run;
+
+	if (!run->head)
+		return;
+	*run->head = (CELL_PACKET - run->room) << 24;
+	draw->cells.last = run->head;
+	run->head = NULL;
+	packet_at = run->to;
 }
 
-static uint32_t *run_open(struct plane_draw *draw, uint32_t page)
+static void cells_open(struct plane_draw *draw)
 {
-	struct page_run *const run = &draw->run[page];
+	struct cell_run *const run = &draw->run;
 
-	run_close(run);
-	if (!run->started)
-	{
-		run->started = true;
-		strand_start(&run->strand);
-		packet_add(&run->strand, 1u)[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(TILE_PAGE_X(page), TILE_PAGE_Y);
-	}
-	run->to = packet_add(&run->strand, PACKET_WORDS);
-	run->head = run->to - 1;
-	run->left = PACKET_WORDS;
-	return run->to;
+	/* (the first one is linked now, though it may stay empty) */
+	run->to = packet_at;
+	*draw->cells.last |= PACKET_LINK(run->to);
+	run->head = run->to++;
+	run->room = CELL_PACKET;
 }
 
 static void tile_missing(uint32_t tile)
@@ -753,86 +764,118 @@ static void tile_missing(uint32_t tile)
 	render_counts.tiles_missing++;
 }
 
+#ifdef SEGASONIC_VIDEO_PACKED
+#define CELLS_FROM(at, count) (&video_state.word[(at) & 0xFFFFu])
+#else
+static const uint16_t *cells_from(uint32_t at, uint32_t count)
+{
+	static uint16_t row[32];
+
+	for (uint32_t i = 0; i < count; i++)
+		row[i] = video_tile_memory_word(at + i);
+	return row;
+}
+#define CELLS_FROM(at, count) cells_from(at, count)
+#endif
+
+/* A cell that is mirrored or whose sides are cut */
+static void cell_quad(struct plane_draw *draw, uint32_t cell, uint32_t place, uint32_t palette, int x, int y, int x0, int x1, int top, int bottom)
+{
+	const int left = x < x0 && x0 > 0 ? x0 - x : 0, right = x + 16 > x1 && x1 < RENDER_WIDTH ? x1 - x : 16;
+	const int u = (int)(place & 0xF0u), v = (int)(place >> 8 & 0xF0u);
+
+	quad_add(&draw->turned, x + left, y + top, x + right, y + bottom, cell & 0x4000u ? u + 15 - left : u + left,
+		cell & 0x8000u ? v + 15 - top : v + top, cell & 0x4000u ? u + 15 - right : u + right,
+		cell & 0x8000u ? v + 15 - bottom : v + bottom, PAGE_AT(TILE_PAGE_X(place & 15u), TILE_PAGE_Y), palette, draw->layer->blend);
+}
+
 /* The cells of the part (x0, y0)-(x1, y1) of the picture, the source's (sx, sy) at its corner. Whole cells may lie over
-   the part's edges where those are the picture's */
+   the part's edges where those are the picture's. (The loop runs a thousand times a frame: every load of it counts) */
 static void plane_cells(struct plane_draw *draw, bool whole, int x0, int y0, int x1, int y1, uint32_t sx, uint32_t sy)
 {
-	const uint32_t blend = draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift;
-	const uint32_t rect = GP0_RECT_16 | blend;
+	const uint32_t blend = draw->layer->blend, base = draw->layer->palette_base, shift = draw->layer->shift + 4u, colours = 0x1FFFu >> shift;
 	const struct cover_use use = cover_start(whole, draw->layer->blend_layers, sx << 20, 1u << 20, sy << 20, 1u << 20);
+	const bool looks = use.looks || use.marks;
+	const int first_x = x0 - (int)(sx & 15u);
+	const uint32_t count = (uint32_t)(x1 - first_x + 15) >> 4;
+	const uint32_t cut_first = first_x < x0 && x0 > 0, cut_last = x1 < RENDER_WIDTH && ((x1 - first_x) & 15);
+	struct cell_run *const run = &draw->run;
 	int line = 0;
 
+	run->colours = draw->resolved + base;
+	run->shift = shift - 1u;
+	run->mask = colours << 1;
+	if (base + colours >= PALETTES)
+		render_counts.palette_clash++;    /* (no layer's go past the last one) */
 	for (int y = y0 - (int)(sy & 15u); y < y1; y += 16, line++)
 	{
 		const uint32_t row = (sy + (uint32_t)(y - y0) + 15u) & 0x1F0u;    /* (y - y0 is negative for the first) */
 		const uint32_t *const pages = &draw->pages[row >> 8 << 1];
 		const uint32_t cells = (row >> 4 & 15u) << 5;
-		const bool cut_row = (y < y0 && y0 > 0) || (y + 16 > y1 && y1 < RENDER_HEIGHT);
-		const uint32_t hidden = (uint32_t)cover_over(&use, line);
-		uint32_t column = sx >> 4 & 63u, bit = 1, whole_here = 0;
+		const int top = y < y0 && y0 > 0 ? y0 - y : 0, bottom = y + 16 > y1 && y1 < RENDER_HEIGHT ? y1 - y : 16;
+		const bool cut = bottom - top != 16;
+		uint32_t column = sx >> 4 & 63u, done = 0;
 
-		if (!packet_room(22u * 12u))
+		if (!packet_room(22u * 12u + PACKET_WORDS))
 			return;
-		for (int x = x0 - (int)(sx & 15u); x < x1; x += 16, column = (column + 1u) & 63u, bit <<= 1)
+		run->rect = (cut ? GP0_RECT : GP0_RECT_16) | blend;
+		run->y = (uint32_t)(y + top) << 16;
+		run->down = (uint32_t)top << 8;
+		run->size = cut ? XY(16, bottom - top) : 0u;
+		run->x = (uint32_t)first_x;
+		run->bit = looks ? 1u : 0u;
+		run->hidden = use.looks ? (uint32_t)cover_over(&use, line) : 0u;
+		run->whole = 0;
+		if (!run->head)
+			cells_open(draw);
+		while (done < count)
 		{
-			const uint32_t cell = video_tile_memory_word(pages[column >> 5] | cells | (column & 31u));
-			const uint32_t tile = cell & 0x1FFFu;
-			const uint32_t place = tile_place[tile_block[draw->bank | tile >> 6]][tile & 63u];
-			uint32_t number, palette, page;
+			/* (as far as the map's page goes, and the cells whose sides are cut alone) */
+			const uint32_t at = pages[column >> 5] | cells | (column & 31u);
+			uint32_t here = 32u - (column & 31u);
+			bool alone = false;
 
-			if (hidden & bit)
-				continue;
-			if (place & TILE_WHOLE)
-				whole_here |= bit;
-			if (place <= TILE_ABSENT)
+			here = here < count - done ? here : count - done;
+			if ((cut_first && done == 0u) || (cut_last && done == count - 1u))
 			{
-				if (place == TILE_ABSENT)
-					tile_missing(draw->bank << 6 | tile);
-				continue;
+				here = 1;
+				alone = true;
 			}
-			number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u);
-			palette = draw->resolved[number];
-			if (!palette)
-				palette = palette_for(draw->layer->slot, number);
-			page = place >> 8 & 15u;
-			if ((cell & 0xC000u) || cut_row || (x < x0 && x0 > 0) || (x + 16 > x1 && x1 < RENDER_WIDTH))
+			else if (cut_last && done + here == count)
+				here--;
+			column = (column + here) & 63u;
+			done += here;
+			run->at = CELLS_FROM(at, here);
+			run->end = run->at + here;
+			while (alone ? run->at < run->end : cells_run(run, FAST_BLOCKS))
 			{
-				const int left = x < x0 && x0 > 0 ? x0 - x : 0, top = y < y0 && y0 > 0 ? y0 - y : 0;
-				const int right = x + 16 > x1 && x1 < RENDER_WIDTH ? x1 - x : 16, bottom = y + 16 > y1 && y1 < RENDER_HEIGHT ? y1 - y : 16;
-				const int u = (int)(place & 15u) * 16, v = (int)(place & 0xF0u);
+				const uint32_t cell = *run->at, place = FAST_BLOCKS[cell >> 6 & 127u][cell & 63u];
+				const uint32_t number = (base + (cell >> shift & colours)) & (PALETTES - 1u);
 
-				/* (a rectangle that begins at an odd texel comes out wrong on a console) */
-				if (!(cell & 0xC000u) && !(left & 1))
+				if (place > TILE_ABSENT && !(run->hidden & run->bit))
 				{
-					struct page_run *const run = &draw->run[page];
-					uint32_t *const to = run->left >= 4u ? run->to : run_open(draw, page);
+					uint32_t palette;
 
-					to[0] = GP0_RECT | blend;
-					to[1] = XY(x + left, y + top);
-					to[2] = (uint32_t)(u + left) | (uint32_t)(v + top) << 8 | palette << 16;
-					to[3] = XY(right - left, bottom - top);
-					run->to = to + 4;
-					run->left -= 4;
-					continue;
+					cells_close(draw);
+					palette = palette_for(draw->layer->slot, number);
+					if (alone || (cell & 0xC000u))
+						cell_quad(draw, cell, place, palette, (int)run->x, y, x0, x1, top, bottom);
+					cells_open(draw);
+					if (!alone && !(cell & 0xC000u))
+						continue;    /* (it has its palette now) */
+					if (place & TILE_WHOLE)
+						run->whole |= run->bit;
 				}
-				quad_add(&draw->turned, x + left, y + top, x + right, y + bottom, cell & 0x4000u ? u + 15 - left : u + left,
-					cell & 0x8000u ? v + 15 - top : v + top, cell & 0x4000u ? u + 15 - right : u + right,
-					cell & 0x8000u ? v + 15 - bottom : v + bottom, PAGE_AT(TILE_PAGE_X(page), TILE_PAGE_Y), palette, blend);
-				continue;
-			}
-			{
-				struct page_run *const run = &draw->run[page];
-				uint32_t *const to = run->left >= 3u ? run->to : run_open(draw, page);
-
-				to[0] = rect;
-				to[1] = XY(x, y);
-				to[2] = (place & 15u) << 4 | (place & 0xF0u) << 8 | palette << 16;
-				run->to = to + 3;
-				run->left -= 3;
+				else if (place == TILE_ABSENT)
+					tile_missing(draw->bank << 6 | (cell & 0x1FFFu));
+				run->at++;
+				run->x += 16u;
+				run->bit <<= 1;
 			}
 		}
+		packet_at = run->to;
 		if (use.marks)
-			cover.row[line] |= whole_here;
+			cover.row[line] |= run->whole;
 	}
 }
 
@@ -859,7 +902,7 @@ static void plane_zoomed(struct plane_draw *draw, bool whole, const struct regio
 		{
 			const uint32_t from = x_start + (uint32_t)x * x_step, column = from >> 24 & 63u;
 			const uint32_t cell = video_tile_memory_word(draw->pages[(row >> 4 << 1) | column >> 5] | (row & 15u) << 5 | (column & 31u));
-			const uint32_t tile = cell & 0x1FFFu, place = tile_place[tile_block[draw->bank | tile >> 6]][tile & 63u];
+			const uint32_t tile = cell & 0x1FFFu, place = FAST_BLOCKS[tile >> 6][tile & 63u];
 			int x_end = (int)(((((from >> 24) + 1u) << 24) - x_start + x_step - 1u) / x_step);
 
 			x_end = x_end > part->x1 ? part->x1 : x_end;
@@ -874,10 +917,10 @@ static void plane_zoomed(struct plane_draw *draw, bool whole, const struct regio
 			columns++;
 			if (place > TILE_ABSENT)
 			{
-				const uint32_t number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u), page = place >> 8 & 15u;
+				const uint32_t number = (base + ((cell >> 4 & 0x1FFu) >> shift)) & (PALETTES - 1u), page = place & 15u;
 				const uint32_t u0 = from >> 20 & 15u;
 				uint32_t u1 = u0 + (((uint32_t)(x_end - x) * x_step + 0x80000u) >> 20), v1 = v0 + (((uint32_t)(y_end - y) * y_step + 0x80000u) >> 20);
-				const int u = (int)(place & 15u) * 16, v = (int)(place & 0xF0u);
+				const int u = (int)(place & 0xF0u), v = (int)(place >> 8 & 0xF0u);
 
 				u1 = u1 > 16u ? 16u : u1;
 				v1 = v1 > 16u ? 16u : v1;
@@ -914,14 +957,17 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 	const bool whole = parts == 1u && regions[0].x0 == 0 && regions[0].y0 == 0 && regions[0].x1 == RENDER_WIDTH && regions[0].y1 == RENDER_HEIGHT;
 
 	memset(&draw, 0, sizeof draw);
-	if (!packet_room(TILE_PAGES * 20u))
+	if (!packet_room(8u))
 		return;
 	draw.layer = layer;
 	draw.resolved = palettes.of[layer->slot];
 	draw.bank = ((settings->external_bank & 1u) << 1 | (settings->tile_bank ? 1u : 0u)) << 7;
 	for (uint32_t i = 0; i < 4u; i++)
 		draw.pages[i] = (uint32_t)plane->pages[i] << 9;
+	draw.run.page = ~0u;
+	bank_choose(draw.bank);
 	strand_start(&draw.turned);
+	strand_start(&draw.cells);
 	if (plane->flip)
 		render_counts.plane_flipped++;
 
@@ -975,22 +1021,16 @@ static void draw_plane(const struct layer *layer, struct strand *strand)
 				plane_cells(&draw, whole && end - y == RENDER_HEIGHT, regions[i].x0, y, regions[i].x1, end, sx + (uint32_t)regions[i].x0, sy);
 			}
 	}
+	cells_close(&draw);
 	strand_join(strand, &draw.turned);
-	for (uint32_t page = 0; page < TILE_PAGES; page++)
-	{
-		struct page_run *const run = &draw.run[page];
-
-		if (!run->started)
-			continue;
-		run_close(run);
-		strand_join(strand, &run->strand);
-	}
+	strand_join(strand, &draw.cells);
 }
 
 /* ---- characters ---- */
 
 static uint8_t character_known[512];    /* 0 not looked at, 1 blank, 2 in VRAM */
 static uint32_t character_bank;
+static uint32_t text_page = ~0u, text_rows;    /* the rows with something in them */
 
 static uint32_t character_look(uint32_t character)
 {
@@ -998,7 +1038,6 @@ static uint32_t character_look(uint32_t character)
 	uint32_t any = 0, words[8];
 	uint32_t *to;
 
-	video_marks.cells[first >> 4] &= (uint8_t)~VIDEO_MARK_TEXT;
 	/* (the high nibble of a byte is the left pixel, on the PS1 the low one) */
 	for (uint32_t i = 0; i < 8u; i++)
 	{
@@ -1024,8 +1063,27 @@ static void draw_text(const struct layer *layer, struct strand *strand)
 	const uint32_t page = (uint32_t)video_state.settings.text.page << 11;
 	uint32_t *to = NULL, *head = NULL, left = 0;
 
+	const uint32_t *const looked = (const uint32_t *)(const void *)&video_marks.cells[bank << 9];
+
+	if (page != text_page)
+		text_rows = ~0u;
+	/* characters made again (a blank one may be no more) */
+	for (uint32_t i = 0; i < 128u; i += 4u)
+	{
+		if (!((looked[i] | looked[i + 1u] | looked[i + 2u] | looked[i + 3u]) & 0x01010101u * VIDEO_MARK_TEXT))
+			continue;
+		text_rows = ~0u;
+		for (uint32_t character = 4u * i; character < 4u * i + 16u; character++)
+			if (video_marks.cells[bank << 9 | character] & VIDEO_MARK_TEXT)
+			{
+				video_marks.cells[bank << 9 | character] &= (uint8_t)~VIDEO_MARK_TEXT;
+				character_known[character] = 0;
+			}
+	}
+	text_page = page;
 	if (bank != character_bank)
 	{
+		text_rows = ~0u;
 		character_bank = bank;
 		memset(character_known, 0, sizeof character_known);
 	}
@@ -1034,6 +1092,19 @@ static void draw_text(const struct layer *layer, struct strand *strand)
 	packet_add(strand, 1u)[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(TEXT_X, TEXT_Y);
 	for (uint32_t y = 0; y < RENDER_HEIGHT / 8u; y++)
 	{
+		/* (40 cells: 3 marks of 16) */
+		uint8_t *const marks = &video_marks.cells[(page | y << 6) >> 4];
+		bool some = false;
+
+		if ((marks[0] | marks[1] | marks[2]) & VIDEO_MARK_TEXT)
+		{
+			marks[0] &= (uint8_t)~VIDEO_MARK_TEXT;
+			marks[1] &= (uint8_t)~VIDEO_MARK_TEXT;
+			marks[2] &= (uint8_t)~VIDEO_MARK_TEXT;
+			text_rows |= 1u << y;
+		}
+		if (!(text_rows >> y & 1u))
+			continue;
 		if (!packet_room(40u * 12u))
 			break;
 		for (uint32_t x = 0; x < RENDER_WIDTH / 8u; x++)
@@ -1041,10 +1112,11 @@ static void draw_text(const struct layer *layer, struct strand *strand)
 			const uint32_t cell = video_tile_memory_word(page | y << 6 | x), character = cell & 0x1FFu;
 			uint32_t known = character_known[character];
 
-			if (!known || (video_marks.cells[bank << 9 | character] & VIDEO_MARK_TEXT))
+			if (!known)
 				known = character_look(character);
 			if (known == 1u)
 				continue;
+			some = true;
 			if (!left)
 			{
 				to = packet_add(strand, 15u);
@@ -1058,6 +1130,8 @@ static void draw_text(const struct layer *layer, struct strand *strand)
 			to += 3;
 			left--;
 		}
+		if (!some)
+			text_rows &= ~(1u << y);
 	}
 	if (left)
 		*head = (*head & 0xFFFFFFu) | (15u - 3u * left) << 24;
@@ -1645,6 +1719,13 @@ static void draw_erased(const struct sprite_list *list, uint32_t picture_y)
 
 /* ---- the picture ---- */
 
+void render_memory(uint32_t *packets, uint32_t words, uint8_t *unpack, uint32_t bytes)
+{
+	render_packets = packets;
+	packet_words = words;
+	sprites_memory(unpack, bytes);
+}
+
 void render_power_on(void)
 {
 	memset(&palettes, 0, sizeof palettes);
@@ -1656,6 +1737,7 @@ void render_power_on(void)
 	for (uint32_t i = 0; i < 64u; i++)
 		tile_place[0][i] = TILE_ABSENT;
 	character_bank = 0;
+	fast_bank = text_page = ~0u;
 	frame_number = 1;
 	shown = 0;
 	sprites_power_on();
@@ -1710,12 +1792,12 @@ void render_picture(int picture, bool bitmap_hidden)
 	struct sprite_list *const list = &lists[shown];
 	const struct sprite_list *const next = &lists[shown ^ 1u];
 	const uint32_t picture_y = picture ? RENDER_PICTURE_Y : 0u;
-	uint32_t *const start = render_packets[picture];
+	uint32_t *const start = render_packets + (picture ? packet_words : 0u);
 	struct strand all;
 	uint32_t *to;
 
 	packet_at = start;
-	packet_end = start + PACKET_ROOM - 64u;
+	packet_end = start + packet_words - 64u;
 	made.upload_count = 0;
 	made.uploads = uploads;
 	frame_number++;
@@ -1761,6 +1843,9 @@ void render_picture(int picture, bool bitmap_hidden)
 			struct strand *const strand = &mix.levels[2 * i];
 			struct layer *const layer = &mix.layers[i];
 
+			cover_wanted = false;
+			for (int under = i + 1; under < mix.count; under++)
+				cover_wanted |= mix.layers[under].index >= VIDEO_MIX_PLANE_0 && mix.layers[under].index <= VIDEO_MIX_PLANE_3;
 			if (layer->index == VIDEO_MIX_BACKDROP)
 				draw_backdrop(layer, strand, picture_y);
 			else if (!layer->blend_layers)

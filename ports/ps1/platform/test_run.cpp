@@ -12,14 +12,22 @@
 
 #include "cd.hh"
 #include "fiber.hh"
+#include "gpu.hh"
 #include "platform.hh"
 #include "stack.hh"
 
 extern "C" {
 #include "../test/input_script.h"
 #include "../test/state_compact.h"
+#include "../render/render.h"
 
 ps1_test_run ps1_test;
+}
+
+extern "C" {
+extern uint32_t __arena_start[];
+/* run.py --show writes a frame in the image: its picture is left at __arena_start and the run ends */
+volatile uint32_t ps1_test_show = 0xFFFFFFFFu;
 }
 
 static bool s_playing;
@@ -34,7 +42,7 @@ bool ps1::testOpen() {
     cdRead(DISC_TEST_SCRIPT, 0, (size + 2047) / 2048, s_script);
     if (!input_script_open(s_script, size)) stop(0x7E570002u, size);
     ps1_test.wanted = input_script_frames();
-    if (ps1_test.wanted > sizeof ps1_test.lines / 2) stop(0x7E570003u, ps1_test.wanted);
+    if (ps1_test.wanted > sizeof ps1_test.lines) stop(0x7E570003u, ps1_test.wanted);
     ps1_test.magic = 0x52545353u;
     s_playing = true;
     return true;
@@ -45,7 +53,12 @@ void ps1::testControls() { input_script_frame(); }
 void ps1::testFrame() {
     if (!s_playing) return;
     const uint32_t frame = ps1_test.frames, disc = g_cd.lines - s_disc;
-    ps1_test.lines[frame] = static_cast<uint16_t>(static_cast<uint16_t>(lines() - s_from) - disc);
+    const uint32_t took = static_cast<uint16_t>(static_cast<uint16_t>(lines() - s_from) - disc);
+    ps1_test.lines[frame] = static_cast<uint8_t>(took < 255 ? took : 255);
+    ps1_test.draw[frame] = static_cast<uint8_t>(g_drawLines < 255 ? g_drawLines : 255);
+    ps1_test.most = took > ps1_test.most ? took : ps1_test.most;
+    ps1_test.over += took > 263;
+    ps1_test.draw_most = g_drawLines > ps1_test.draw_most ? g_drawLines : ps1_test.draw_most;
     if (frame % PS1_TEST_EVERY == 0) {
         uint32_t parts[COMPACT_PARTS];
         ps1_test.hashes[frame / PS1_TEST_EVERY] = state_compact_hash(parts);
@@ -56,8 +69,21 @@ void ps1::testFrame() {
 bool ps1::testFrames(void (*frame)()) {
     if (!s_playing) return false;
     for (const uint16_t from = lines(); static_cast<uint16_t>(lines() - from) < 240 && !ps1_test.done;) {
+        static uint32_t picture;
+        const uint32_t at = g_drawFrame;
+        /* the last frame's list, drawn to its end; now and then its picture's hash */
+        if (gpuSend(picture ^ 1u) && at % PS1_TEST_EVERY == 0 && at / PS1_TEST_EVERY < 1024) ps1_test.pictures[at / PS1_TEST_EVERY] = gpuPictureHash(picture, nullptr);
+        if (at == ps1_test_show) {
+            gpuPictureHash(picture, __arena_start);
+            ps1_test.done = 1;
+            for (;;) {
+            }
+        }
+        gpuWait();
+        picture ^= 1u;
         s_disc = g_cd.lines;
         s_from = lines();
+        g_drawLines = 0;
         frame();
         if (ps1_test.frames < ps1_test.wanted) continue;
         ps1_test.stack_free = stackFree();
@@ -67,6 +93,9 @@ bool ps1::testFrames(void (*frame)()) {
         ps1_test.cd_sectors = g_cd.sectors;
         ps1_test.cd_skipped = g_cd.skipped;
         ps1_test.cd_retried = g_cd.retried;
+        ps1_test.late = render_counts.sprites_late;
+        ps1_test.missing = render_counts.sprites_missing + render_counts.tiles_missing;
+        ps1_test.full = render_counts.packets_full + render_counts.uploads_full + render_counts.list_full + render_counts.cache_full;
         ps1_test.done = 1;
         ramsyscall_printf("SEGA TEST done, %u frames\n", static_cast<unsigned>(ps1_test.frames));
     }

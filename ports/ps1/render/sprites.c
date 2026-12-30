@@ -31,7 +31,9 @@ static uint16_t cells[PAGES][16];    /* by page and row: the cells that are free
 static uint16_t taken[PAGES][16];    /* and those that are not the sprites' */
 static uint32_t now, unpacked;
 static const uint8_t *file, *file_all;
-static uint32_t unpack_room[UNPACK_ROOM / 4u];
+static uint32_t file_bytes;
+static uint8_t *unpack_room;
+static uint32_t unpack_bytes;
 
 static uint32_t chain_of(uint32_t key)
 {
@@ -111,9 +113,16 @@ void sprites_frame_start(uint32_t frame)
 	unpacked = 0;
 }
 
-void render_sprites_set(const uint8_t *given)
+void sprites_memory(uint8_t *unpack, uint32_t bytes)
+{
+	unpack_room = unpack;
+	unpack_bytes = bytes;
+}
+
+void render_sprites_set(const uint8_t *given, uint32_t bytes)
 {
 	file = given;
+	file_bytes = bytes;
 }
 
 void render_sprites_all(const uint8_t *given)
@@ -260,7 +269,8 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	uint32_t w, h, stride, index, size;
 	struct sprite_frame *frame;
 
-	if (!from)
+	/* (one that is past what there is of the file is not here either) */
+	if (!from || ((const uint32_t *)data)[2] + from->place * 4u + (from->size & ~PACKED_RAW) > file_bytes)
 	{
 		render_counts.sprites_missing++;
 		render_missing(true, address | flags << 24);
@@ -272,7 +282,7 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	h = from->height;
 	stride = bits8 ? w : w / 2u;
 	size = (stride * h + 3u) & ~3u;
-	if (unpacked + size > UNPACK_ROOM)
+	if (unpacked + size > unpack_bytes)
 		return NULL;
 	if (free_frame == NONE)
 	{
@@ -302,7 +312,7 @@ static const struct sprite_frame *frame_load(uint32_t address, uint32_t flags)
 	pixels = data + ((const uint32_t *)data)[2] + from->place * 4u;
 	if (!(from->size & PACKED_RAW))
 	{
-		uint8_t *const to = (uint8_t *)unpack_room + unpacked;
+		uint8_t *const to = unpack_room + unpacked;
 
 		render_counts.bytes_unpacked += lz4_block_unpack(pixels, from->size, to);
 		pixels = to;

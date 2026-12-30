@@ -87,6 +87,13 @@ def logic(flags=("-Os",), name="game"):
     return link([start(), *objects], OUT / f"logic-{name}.elf")
 
 
+def drawing():
+    """The logic with the renderer (ports/ps1/render), to measure its lists' cost."""
+    objects = compile_all([*GAME, *RUNTIME, *TESTS, LIBC, SIM / "sim_libc.c", SIM / "logic.c"], "drawing", ("-Os", "-DSEGASONIC_VIDEO_PACKED", "-DSIM_DRAW"))
+    objects += compile_all([*(ROOT / "ports/ps1/render").glob("*.[cS]"), ROOT / "ports/ps1/common/lz4_block.c"], "drawing-render", ("-O2", "-DSEGASONIC_VIDEO_PACKED"))
+    return link([start(), *objects], OUT / "drawing.elf")
+
+
 def linked_logic(flags=("-Os",), name="game"):
     """The same on the data as the PS1 has it (tools/ps1/pack/blocks.py): no loader, no assets pack."""
     sys.path.insert(0, str(ROOT / "tools/ps1/pack"))

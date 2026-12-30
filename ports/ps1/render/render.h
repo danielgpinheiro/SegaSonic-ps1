@@ -53,10 +53,18 @@ extern struct render_counts render_counts;
 #define RENDER_PICTURE_Y   256    /* the second one's; the first is at 0 */
 
 void render_power_on(void);
+/* memory for the packets, 'words' for each of the two pictures (3,400 are the most in play, 13,200 in a scene), and for the
+   sprites unpacked in a frame (43,440 bytes for the largest). Not between render_picture and the sending of its list */
+void render_memory(uint32_t *packets, uint32_t words, uint8_t *unpack, uint32_t bytes);
 /* the files of a stage or of the scenes (tools/ps1/pack: tiles_NN.bin, SPR_NN.BIN). The tiles go to VRAM at once and their
    file is not needed after it; 'work' is 8 KB for it. The sprites' file stays the caller's, and has to stay */
 void render_tiles_set(const uint8_t *file, uint8_t *work);
-void render_sprites_set(const uint8_t *file);
+void render_sprites_set(const uint8_t *file, uint32_t bytes);    /* 'bytes': as much of it as is there */
+/* the set the game needs, a stage's or RENDER_SCENES: true when it became another one. It does only while the display is off: the
+   mode changes a frame before the game turns it off to put the next picture up */
+#define RENDER_SCENES      18u
+bool render_set_changes(bool first);
+uint32_t render_set(void);
 /* a file with every frame, for those the set's has not: the host's comparison */
 void render_sprites_all(const uint8_t *file);
 

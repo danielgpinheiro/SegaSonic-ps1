@@ -12,23 +12,21 @@
 #include "render.h"
 
 #define PACKET_WORDS   16u
-#define PACKET_ROOM    16384u   /* words of a frame's packets */
 #define UPLOAD_ROOM    512u
-#define UNPACK_ROOM    45056u   /* bytes of sprites unpacked in a frame: more than the largest one, 43,440 */
 
 struct strand
 {
 	uint32_t *first, *last;
 };
 
-extern uint32_t render_packets[2][PACKET_ROOM];
+extern uint32_t *render_packets;        /* a picture's, then the other's */
 extern uint32_t *packet_at, *packet_end;
 extern struct strand uploads_strand;    /* palettes and characters, sent before all else */
 
 #ifdef __mips__
 #define PACKET_LINK(packet)  ((uint32_t)(packet) & 0xFFFFFFu)
 #else
-#define PACKET_LINK(packet)  ((uint32_t)((packet) - render_packets[0]) * 4u)    /* (the host's model reads them so) */
+#define PACKET_LINK(packet)  ((uint32_t)((packet) - render_packets) * 4u)    /* (the host's model reads them so) */
 #endif
 
 /* room for 'words' more words of packets, with their heads */
