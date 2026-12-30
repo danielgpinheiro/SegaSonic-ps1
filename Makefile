@@ -1,12 +1,12 @@
 # The PS1 port's commands (the PC game is built with CMake: README.md)
 #   make host        the Mac's test programs
-#   make test-home   the home version's scripts on the PS1 configuration (about 50 s), and the image comparer
+#   make test-home   the home version's scripts on the PS1 configuration (about 5 minutes), and the image comparer
 #   make test-host   that and the arcade version's 98 scripts (about 5 minutes)
 #   make ps1-data    the PS1's data out of the assets, checked against the originals, with each stage's sizes (build/ps1pack)
-#   make test-logic  the logic compiled for the PS1, on the data as the PS1 has it, in the CPU simulator (about 1.5 minutes)
-#   make test-render the PS1's pictures against the game's, all 45 scripts, on a model of the GPU (about a minute)
-#   make ps1         the PS1's program (build/ps1); make test-ps1 plays the 45 scripts on it in PCSX-Redux (about 12 minutes)
-#   make test-disc   the same at the console's pace: no sprite may come late from the disc with one player (about 15 minutes)
+#   make test-logic  the logic compiled for the PS1, on the data as the PS1 has it, in the CPU simulator (about 10 minutes)
+#   make test-render the PS1's pictures against the game's, all 105 scripts, on a model of the GPU (about 10 minutes)
+#   make ps1         the PS1's program (build/ps1); make test-ps1 plays the scripts on it in PCSX-Redux
+#   make test-disc   the same at the console's pace: no sprite may come late from the disc with one player
 #   make test-duck   a dozen scripts in DuckStation with the console's BIOS, when no other DuckStation runs
 #   make test-card  the memory card: made, read again, refused, full, damaged, pulled out (about 3 minutes)
 #   make prove       a one-unit speed change is caught

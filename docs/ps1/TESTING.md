@@ -1,18 +1,25 @@
 # Testing
 
-`make test-host` runs everything the Mac can. `make test-home` is its short part (50 s): run it before each commit.
+`make test-host` runs everything the Mac can. `make test-home` is its short part (4 minutes): run it before each commit.
 
-`make test-logic` (about 1.5 minutes, after a `make test-home`, whose scripts and references it uses) runs the logic compiled for the
+`make test-logic` (10 minutes, after a `make test-home`, whose scripts and references it uses) runs the logic compiled for the
 PS1, on the data as the PS1 has it, in our CPU simulator: the hashes must be the references', and a read of a stage's data that would
 not be in memory stops it. `make ps1-data` makes the data and checks it against the originals (`docs/ps1/ASSETS.md`).
 
+`python3 tools/ps1/sim/check_logic.py --guards` (4 minutes) does it with a mark after every table and record and says which instruction reads one. The original
+reads past the end of some tables: the board had the next table there, a PC's memory mostly something harmless, and the PS1 whatever the
+linker put. It was made after a trapped Mighty's animation came from such a place: right in one build, an address error in the next.
+
 `make test-ps1` and `make test-duck` play the scripts on the real program in PCSX-Redux and DuckStation (`docs/ps1/PROGRAM.md`).
 DuckStation is shared with other sessions: the runner waits until none runs.
+`run.py --kind test-slow --paced` is a disc that only goes at single speed. With `--paced` a script of two or three players (`_2p`, `_3p`) or of a death may have
+late sprites and still passes: the line says how many. No other script may.
 
 | Check | What it compares | Reference |
 |---|---|---|
 | `tools/check_scenarios.py` | the arcade version, 98 scripts, 1.5 million frames: state, picture, sound | `tests/reference.txt`, upstream's |
-| `tools/ps1/test/check_home.py` | the PS1 configuration, 77 scripts, 616,000 frames: state, picture, sound, compact state | `tests/ps1/home_reference.txt` |
+| `tools/ps1/test/check_home.py` | the PS1 configuration, 105 scripts, 905,000 frames: state, picture, sound, compact state | `tests/ps1/home_reference.txt` |
+| `tools/ps1/sim/check_unpack.py` | the assembly that unpacks sprites, against the C: all 11,180 frames, any alignment, nothing written outside | |
 | `tools/ps1/test/test_image_diff.py` | the image comparer itself | |
 | `tools/ps1/test/prove_harness.py` (`make prove`) | a jump 1/65536 of a pixel a frame faster must be caught | |
 
@@ -22,6 +29,9 @@ only of their beginnings**, and later parts were wrong: Icy Isle's picture broke
 room. `tools/ps1/test/play_through.py` finds a play that clears a stage: it tries many moves, 24 frames at a time, and keeps the ones that got
 furthest with the most vitality. The moves found are numbers in `tests/ps1/through`. Every stage is cleared by one player; with
 two and three all but the ones named in `docs/ps1/STATUS.md`. A play that ends the program is kept in `build/ps1test`.
+
+**The whole game** (`through_whole_1p`, `through_whole_3p`): one play from START GAME through all the stages to the ending, 55,600 frames each, with one player
+and with three. The first is Sonic's: Ray and Mighty with the same controls end in stage 08, and have each stage alone.
 
 `python3 tools/ps1/test/sanitized.py` plays every script with the compiler's checks for bad memory and undefined arithmetic (half a minute).
 
