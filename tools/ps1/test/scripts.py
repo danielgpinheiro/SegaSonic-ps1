@@ -47,6 +47,18 @@ def join(players):
     return events + [(1440 + 20 * n, "press", f"button{n + 1}", 4) for n in range(players)]
 
 
+# one player with another character: the chooser turned to it, and the button and all after it that much later
+CHOOSER, LATER = {"sonic": 0, "ray": -8, "mighty": 8}, 60
+
+
+def with_character(events, name):
+    """a one player play's events for that character"""
+    if not CHOOSER[name]:
+        return events
+    return [(event[0] + LATER if event[0] >= 1440 else event[0], *event[1:]) for event in events] + [
+        (1410, "roll", 1, CHOOSER[name], 0), (1445, "roll", 1, 0, 0)]
+
+
 def entry(stage):
     # (the ending is only ever reached from stage 0B: from another one it finds the wrong tile sets)
     return [(1950, "stage", 0xB), (2150, "stage", 0x11)] if stage == 0x11 else [(1950, "stage", stage)]
@@ -95,7 +107,11 @@ def through(path):
                 events.append((frame, "press", f"button{player}", 6))
         frame += THROUGH_STEP
     # (and the start of what comes next)
-    return events + [(frame, "roll", player, 0, 0) for player in range(1, players + 1)], frame + 600
+    events += [(frame, "roll", player, 0, 0) for player in range(1, players + 1)]
+    character = path.stem.partition("-")[2]
+    if character in CHOOSER:
+        return with_character(events, character), frame + 600 + LATER
+    return events, frame + 600
 
 
 def scripts():
@@ -120,7 +136,12 @@ def scripts():
             made[script] = (pick(["up"]) + join(1) + entry(stage)
                             + walk(script, 2200, 6800, 1, sections), 9100)
     for path in sorted(THROUGH.glob("*.txt")):
-        made[f"through_{path.stem}"] = through(path)
+        made[f"through_{path.stem}"] = events, frames = through(path)
+        # (the controls that clear a stage with Sonic do with the others: but for Icy Isle, which has its own plays)
+        if path.stem.endswith("_1p"):
+            for character in ("ray", "mighty"):
+                if not path.with_stem(f"{path.stem}-{character}").exists():
+                    made[f"through_{path.stem}-{character}"] = with_character(events, character), frames + LATER
     made["death"] = (pick(["up"]) + join(2) + walk("death", 1600, 12000, 2, 0, False), 14000)
     return made
 

@@ -2,7 +2,7 @@
 """Finds controls that play a stage from its start to its end, without the tests' help: a search on the host's program, a few hundred
 ways to go on tried from each of the best so far. The plays found are the controls of the scripts through_* (scripts.py), kept in
 tests/ps1/through: numbers of ours, no game data.
-Usage: play_through.py NAME [--players N] [--width N] [--tries N] [--until STAGES] [--seed N] [--most FRAMES]
+Usage: play_through.py NAME [--players N] [--character ray|mighty] [--width N] [--tries N] [--until STAGES] [--seed N] [--most FRAMES]
   NAME: a level of scripts.LEVELS, or stage_XX (hexadecimal; entered as the scripts stage_* do)"""
 import argparse
 import os
@@ -29,8 +29,11 @@ PLAY = 6                  # system_mode in the game
 DIRECTIONS = [(1, 0), (0.71, 0.71), (0, 1), (-0.71, 0.71), (-1, 0), (-0.71, -0.71), (0, -1), (0.71, -0.71)]
 
 
-def start_of(name, players):
+def start_of(name, players, character="sonic"):
     """(the events up to the play, its first frame)"""
+    if character != "sonic":
+        events, first = start_of(name, players)
+        return scripts.with_character(events, character), first + scripts.LATER
     if name.startswith("stage_"):
         return scripts.pick(["up"]) + scripts.join(players) + scripts.entry(int(name[6:], 16)), 2200
     return scripts.pick(scripts.LEVELS[name]) + scripts.join(players), 1600
@@ -50,8 +53,8 @@ def rows(moves, players):
 
 
 class Search:
-    def __init__(self, name, players):
-        events, self.first = start_of(name, players)
+    def __init__(self, name, players, character="sonic"):
+        events, self.first = start_of(name, players, character)
         whole = scripts.binary_of(events, self.first - 1)
         self.runs, self.players = whole[12:], players
         self.folder = tempfile.TemporaryDirectory()
@@ -84,6 +87,7 @@ def main():
     asked = argparse.ArgumentParser()
     asked.add_argument("name")
     asked.add_argument("--players", type=int, default=1)
+    asked.add_argument("--character", choices=scripts.CHOOSER, default="sonic")
     asked.add_argument("--width", type=int, default=24)
     asked.add_argument("--tries", type=int, default=12)
     asked.add_argument("--until", type=int, default=1, help="how many stages to clear")
@@ -91,7 +95,7 @@ def main():
     asked.add_argument("--most", type=int, default=9000)
     asked.add_argument("--after", type=int, default=600, help="frames left to run after the last stage's end")
     asked = asked.parse_args()
-    search, generator = Search(asked.name, asked.players), random.Random(f"{asked.name} {asked.players} {asked.seed}")
+    search, generator = Search(asked.name, asked.players, asked.character), random.Random(f"{asked.name} {asked.players} {asked.seed}")
     still = tuple((0, 0, False) for _ in range(asked.players))
     begun = int(search.branches([], [still], 0)[0][CLEARED])
     best, since, said = [([], (0,))], time.time(), 0
@@ -119,7 +123,7 @@ def main():
                 moves = before + [way]
                 cleared, scroll, health = int(last[CLEARED]) - begun, int(last[SCROLL]), int(last[HEALTH])
                 if cleared >= asked.until:
-                    path = ROOT / "tests/ps1/through" / f"{asked.name}_{asked.players}p.txt"
+                    path = ROOT / "tests/ps1/through" / f"{asked.name}_{asked.players}p{'' if asked.character == 'sonic' else '-' + asked.character}.txt"
                     path.parent.mkdir(exist_ok=True)
                     path.write_text("".join(" ".join(f"{dx},{dy},{int(jump)}" for dx, dy, jump in move) + "\n" for move in moves))
                     print(f"{path}: cleared in {STEP * len(moves)} frames, {time.time() - since:.0f} s")
