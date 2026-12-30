@@ -377,7 +377,7 @@ def the_timers_lost_interrupts():
 @reg(60, "a fresh clone does not build", "full")
 def a_fresh_clone_makes_the_disc():
     """as docs/ps1/BUILD.md says it, with the files git has, as they are here. (psyqo is taken from build/nugget: no network)"""
-    need(ROOT / "rom", ROOT / "build/nugget", disc.MKPSXISO)
+    need(ROOT / "rom", ROOT / "lan" / "CMakeLists.txt", ROOT / "tools/core" / "data_formats.py", ROOT / "build/nugget", disc.MKPSXISO)
     listed = tool("git", "ls-files", "-z")[1].split("\0")
     base = ROOT.parents[1] / "work/worktrees"
     base.mkdir(parents=True, exist_ok=True)

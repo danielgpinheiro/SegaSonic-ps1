@@ -11,11 +11,13 @@
 #   make test-duck   a dozen scripts in DuckStation with the console's BIOS, when no other DuckStation runs
 #   make test-card  the memory card: made, read again, refused, full, damaged, pulled out (about 3 minutes)
 #   make prove       a one-unit speed change is caught
+#   make test-fast   every problem found so far that this computer can look for (docs/ps1/REGRESSIONS.md): before each commit, about a minute
+#   make test-full   the same and those that need the emulators (PCSX-Redux, DuckStation): about 5 minutes. What is not there is SKIPPED, never passed
 PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: debug host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-cd test-duck test-card prove
+.PHONY: debug host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-cd test-duck test-card test-fast test-full prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
@@ -73,3 +75,9 @@ test-card:
 
 prove: host
 	$(PYTHON) tools/ps1/test/prove_harness.py
+
+test-fast:
+	$(PYTHON) tools/ps1/regress.py fast
+
+test-full:
+	$(PYTHON) tools/ps1/regress.py full

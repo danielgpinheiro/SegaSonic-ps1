@@ -116,7 +116,9 @@ WATCHED = Break([(SOUND, "    if (static_cast<uint16_t>(line - s_looked) < 100) 
 
 FULL_BREAKS = {
     1: Break([(GPU, "void ps1::gpuStart() {\n    interruptsOff();", "void ps1::gpuStart() {\n    (void)interruptsOff;")], RELEASE),
-    2: Break([(CD, "        if (m_abort) return false;\n", "        if (aborted()) return true;\n")]),
+    2: Break([(CD, "        if (m_abort) return false;\n", "        if (aborted()) return true;\n"),
+              (CD, "if (m_abort || m_deaf || getState() != State::READING) return false;", "if (m_abort || getState() != State::READING) return aborted();\n        if (m_deaf) return false;"),
+              (CD, "bool end(const psyqo::CDRomDevice::Response &) override { return false; }", "bool end(const psyqo::CDRomDevice::Response &) override { return aborted(); }")]),
     3: Break([(CD, "if (s_read.m_checked == s_job.count) {", "if (s_read.m_checked == s_job.count && !s_read.m_error) {")]),
     4: Break([(CD, "== due.sum || unchecked('b')", "== due.sum || true")]),
     5: Break([(CD, "        m_unclean = true;\n", ""), (CD, "        s_job.rest = kSecond / 2;", "        s_job.rest = 0;"), (CD, "s_read.m_error ? kSecond / 10 : 1", "0")]),
