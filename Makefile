@@ -15,7 +15,7 @@ PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: debug host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-duck test-card prove
+.PHONY: debug host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-cd test-duck test-card prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
@@ -60,6 +60,10 @@ test-ps1:
 # as it is played, the disc in real time: no sprite late with one player, none missing
 test-disc:
 	$(PYTHON) tools/ps1/exe/run.py --jobs 10 --paced
+
+# every fault a drive may have, made up: found, read again, the game the same; and with the check off it has to go wrong
+test-cd:
+	$(PYTHON) tools/ps1/exe/run.py --jobs 8 --cd "S 20" "L 20" "D 150" "E 30" "R 60" "B 20" "P 3" "s 20" "b 5" -- menus
 
 test-duck:
 	$(PYTHON) tools/ps1/exe/run.py --on duckstation ice_1p ice_3p attract menus opening_2p desert_3p trap_2p volcano_1p stage_04 stage_06 stage_08 stage_0A stage_0C stage_10 stage_11

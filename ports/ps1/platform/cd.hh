@@ -20,13 +20,14 @@ void cdStart(uint32_t file, uint32_t first, uint32_t count, void *to);
 void cdStartParts(uint32_t file, uint32_t first, uint32_t count, uint8_t *const *to, uint32_t part);
 bool cdDone();
 void cdFinish();                                     /* waits for the read there is, if any */
-uint32_t cdArrived();                                /* sectors of the read that are there */
+uint32_t cdSector();                                 /* of the disc, the one the read is at */
 
 void cdRead(uint32_t file, uint32_t first, uint32_t count, void *to);    /* waits */
 void cdWaitHook(void (*each)());                     /* called while a read waits */
 
 struct CdCount {
-    uint32_t reads, sectors, lines, skipped, retried;    /* lines: spent in cdRead */
+    uint32_t reads, sectors, lines, skipped, retried;    /* lines: spent in cdRead; skipped: a later sector came than the one due */
+    uint32_t errors, error, bad;                         /* the drive's, the last one's status << 8 | number; sectors whose sum was wrong */
 };
 extern volatile CdCount g_cd;
 

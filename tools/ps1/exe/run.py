@@ -28,7 +28,7 @@ REDUX = Path("/Applications/PCSX-Redux.app/Contents/MacOS/PCSX-Redux")
 DUCK = EMU / "duckstation-gh3-headless/duckstation-regtest"
 # two or three play in these: more animations than there is room for, some come late (docs/ps1/STREAMING.md)
 SEVERAL = ("_2p", "_3p", "death")
-HEAD = 19    # struct ps1_test_run (test_run.hh)
+HEAD = 22    # struct ps1_test_run (test_run.hh)
 
 LUA = """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
@@ -43,7 +43,7 @@ listener = PCSX.Events.createEventListener('GPU::Vsync', function()
   if test[0] == 0x52545353 and test[2] ~= seen then
     seen, since = test[2], blanks
   end
-  if ended or (not (test[0] == 0x52545353 and test[1] == 1) and blanks < %d and blanks - since < 1500) then return end
+  if ended or (not (test[0] == 0x52545353 and test[1] == 1) and blanks < %d and blanks - since < %d) then return end
   ended = true
   local file = io.open('%s', 'wb')
   file:write(ffi.string(ram, 0x%x))
@@ -72,9 +72,9 @@ def watched(command, **given):
         return run.wait()
 
 
-def redux(name, image, at, folder, limit, ram):
+def redux(name, image, at, folder, limit, ram, still=1500):
     (folder / "pcsx.json").write_text('{"SPU": {"Mute": true}, "emulator": {"Mcd1Inserted": false, "Mcd2Inserted": false}}')
-    (folder / "run.lua").write_text(LUA % (at & 0x1FFFFFFF, limit, folder / "ram.bin", ram << 20))
+    (folder / "run.lua").write_text(LUA % (at & 0x1FFFFFFF, limit, still, folder / "ram.bin", ram << 20))
     with open(folder / "log.txt", "w") as log:
         return watched([REDUX, "-cli", "-testmode", "-interpreter", "-portable", folder, "-bios", EMU / "pcsx-redux-16mb/openbios.bin", f"-{ram}mb",
                                "-no-webserver", "-iso", image.with_suffix(".cue"), "-run", "-stdout", "-dofile", folder / "run.lua"],
@@ -127,14 +127,14 @@ def runs(frames):
     return " ".join(f"{first}+{many}" for first, many in sorted(found, key=lambda run: -run[1])[:12])
 
 
-def check(name, folder, at, expected=None):
+def check(name, folder, at, expected=None, fault=None):
     """(whether all is the same, a line of it)"""
     path = folder / "ram.bin"
     if not path.exists():
-        return False, f"no memory from the emulator: {said(folder)}"
+        return bool(fault and fault[0].islower()), f"no memory from the emulator: {said(folder)}"
     ram = path.read_bytes()
     at &= 0x1FFFFFFF
-    magic, done, frames, wanted, stack, fiber, heap, cd_lines, sectors, skipped, retried, *counts = struct.unpack_from(f"<{HEAD}I", ram, at)
+    magic, done, frames, wanted, stack, fiber, heap, cd_lines, sectors, skipped, retried, errors, bad, hits, *counts = struct.unpack_from(f"<{HEAD}I", ram, at)
     if magic != 0x52545353:
         return False, f"the test did not start: {said(folder)}"
     each, every = 1, counts[-1]    # (a long script's lines are the most of 'each' frames)
@@ -149,6 +149,7 @@ def check(name, folder, at, expected=None):
     reference = (ROOT / "build/ps1test/reference" / f"{name}.compact").read_text().splitlines()
     apart = next((frame for frame in range(0, frames, every) if hashes[frame // every] != int(reference[frame].split()[0], 16)), None)
     good = done == 1 and apart is None and frames == wanted and frames > 0
+    theirs_same = True
     events, unheard, spent, longest, *sounds, tails = struct.unpack_from("<1029I", ram, at + 4 * HEAD + 8192 + 32768)
     if expected == {}:    # (played as it is: the sound program runs from the timer)
         heard = f"sound {spent * 8 / 33868800 / (frames / 60) * 100:.1f} % of the CPU, {longest * 8 / 2153:.0f} lines at most"
@@ -156,8 +157,17 @@ def check(name, folder, at, expected=None):
         asked, theirs = compare.expected(name)
         wrong = next((i for i in range(min(events // 128, len(theirs), 1024)) if sounds[i] != theirs[i]), None)
         heard = f"{events} of {asked} sound events" + (", the same" if wrong is None else f", apart in {wrong * 128}-{wrong * 128 + 127}")
-        good = good and wrong is None and abs(events - asked) < 128
+        theirs_same = wrong is None and abs(events - asked) < 128
+        good = good and theirs_same
     good = good and not unheard
+    # (what the disc did wrong: nothing, in an emulator; with a fault, what the fault is found by)
+    found = {"S": skipped, "L": skipped, "D": retried, "E": errors, "R": errors, "B": bad, "P": errors}
+    if not fault:
+        good = good and not (skipped or retried or errors or bad)
+    elif fault[0].islower():
+        return bool(hits) and not good, f"{hits} faults, the check off: {'it passed all the same' if good else f'it fails, frame {frames} of {wanted}, the state ' + ('the same' if apart is None else f'apart at frame {apart}') + ('' if theirs_same else ', the sounds apart')}"
+    else:
+        good = good and bool(hits and found[fault[0]])
     heard += f", {unheard} notes missing" + (f", {tails} of an effect cut by the next stage's sounds" if tails else "")
     of = len(lines)
     seen = ""
@@ -171,7 +181,7 @@ def check(name, folder, at, expected=None):
                 f"99 % {draw[of * 99 // 100]}, most {draw_most}; sprites late {late}{f' (the last in frame {late_at})' if late else ''}, missing {missing}, full {full}")
     return good, (f"{frames} of {wanted} frames, {'the same' if apart is None else f'apart at frame {apart}'}; lines a frame: median {lines[of // 2]}, 95 % "
                   f"{lines[of * 95 // 100]}, 99 % {lines[of * 99 // 100]}, most {most}, over a field {over}{f' ({slow})' if slow else ''}{seen}; disc {sectors} sectors in "
-                  f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}; {heard}; free of the stacks {stack} and {fiber}, heap {heap}"
+                  f"{cd_lines / 15734:.1f} s, skipped {skipped}, tried again {retried}, errors {errors}, bad {bad}{f' ({hits} faults {fault})' if fault else ''}; {heard}; free of the stacks {stack} and {fiber}, heap {heap}"
                   + ("" if good else f"; {said(folder)}"))
 
 
@@ -256,6 +266,8 @@ def main():
     asked.add_argument("--show", nargs=2, metavar=("SCRIPT", "FRAME"))
     asked.add_argument("--pause", type=int, metavar="FRAME", help="pauses after that frame, goes to EXIT, back to CONTINUE and on: all has to be the same; with --step N the run ends there and its picture is compared")
     asked.add_argument("--step", type=int)
+    asked.add_argument("--cd", nargs="+", metavar="FAULT", help='a run for each: what every Nth sector suffers, "S 5": S skipped, L taken so late that the next ones are lost, D the drive is silent from then on, E an error, '
+                       "R the drive is not ready, B a wrong bit, P each Nth read\'s Pause is refused; a small letter: the check that finds it is off, and the run is right when it fails. The scripts come after --")
     asked.add_argument("--kind", default="test", help="test-NAME: a program of its own, while another run has the test's")
     asked = asked.parse_args()
     names = asked.scripts or sorted(path.stem for path in disc.SCRIPTS.glob("*.ssi"))
@@ -271,30 +283,35 @@ def main():
         return max(show_pause(name, asked.pause, asked.step, folder, at, asked.on) for name in names)
     wrong, mastering = 0, threading.Lock()
 
-    def one(name):
-        mine = RUNS / f"{asked.on}-{asked.kind}-{name}"
+    def one(job):
+        name, fault = job
+        letter, nth = fault.split() if fault else ("-", 0)
+        named = f"{name}-cd{ord(letter)}" if fault else name
+        mine = RUNS / f"{asked.on}-{asked.kind}-{named}"
         shutil.rmtree(mine, ignore_errors=True)
         mine.mkdir(parents=True)
-        with mastering, patched(folder, names_of["ps1_test_paced"], int(asked.paced)), patched(folder, names_of["ps1_test_pause"], 0xFFFFFFFE if asked.pause is None else asked.pause):
-            image = disc.test(folder, name, asked.pictures or asked.paced or asked.pause is not None)    # (the pause draws)
-        frames = struct.unpack_from("<I", (disc.SCRIPTS / f"{name}.ssi").read_bytes(), 4)[0]
+        with mastering, patched(folder, names_of["ps1_test_paced"], int(asked.paced)), patched(folder, names_of["ps1_test_pause"], 0xFFFFFFFE if asked.pause is None else asked.pause), \
+                patched(folder, names_of["ps1_test_cd"], ord(letter) << 24 | int(nth)):
+            image = disc.test(folder, name, asked.pictures or asked.paced or asked.pause is not None, named)    # (the pause draws)
+        frames = struct.unpack_from("<I", (disc.SCRIPTS / f"{name}.ssi").read_bytes(), 4)[0] + (20000 if asked.cd else 0)
         since = time.time()
         try:
-            {"redux": redux, "duckstation": duckstation}[asked.on](name, image, at, mine, 3000 + frames * (2 if asked.paced else 1) if asked.on == "redux" else (4000 + frames * 2 if asked.pictures or asked.paced else 1500 + frames * 6 // 10), asked.ram)
+            {"redux": redux, "duckstation": duckstation}[asked.on](name, image, at, mine, 3000 + frames * (2 if asked.paced else 1) if asked.on == "redux" else (4000 + frames * 2 if asked.pictures or asked.paced else 1500 + frames * 6 // 10), asked.ram, **({"still": 6000} if fault and asked.on == "redux" else {}))    # (many tries take a load long)
         except subprocess.TimeoutExpired:
-            return False, f"{name}: out of time; {said(mine)}"
-        good, line = check(name, mine, at, drawn(name, mine) if asked.pictures else {} if asked.paced else None)
+            return False, f"{named}: out of time; {said(mine)}"
+        good, line = check(name, mine, at, drawn(name, mine) if asked.pictures else {} if asked.paced else None, fault)
         if good and not asked.keep:
             shutil.rmtree(mine)
             image.unlink()
             image.with_suffix(".cue").unlink()
-        return good, f"{name}: {line}; {time.time() - since:.0f} s"
+        return good, f"{name}{f' [{fault}]' if fault else ''}: {line}; {time.time() - since:.0f} s"
 
     with ThreadPoolExecutor(1 if asked.on == "duckstation" else asked.jobs) as pool:
-        for good, line in pool.map(one, names):
+        jobs = [(name, fault) for name in names for fault in asked.cd or [None]]
+        for good, line in pool.map(one, jobs):
             wrong += not good
             print(line, flush=True)
-    print(f"{len(names) - wrong} of {len(names)} scripts the same on {asked.on} with {asked.ram} MB")
+    print(f"{len(jobs) - wrong} of {len(jobs)} {'runs with a fault right' if asked.cd else 'scripts the same'} on {asked.on} with {asked.ram} MB")
     return wrong != 0
 
 

@@ -16,7 +16,7 @@ extern "C" struct ps1_test_run {
     uint32_t done;                                 /* 1: all its frames ran */
     uint32_t frames, wanted;
     uint32_t stack_free, fiber_free, heap_used;    /* bytes */
-    uint32_t cd_lines, cd_sectors, cd_skipped, cd_retried;
+    uint32_t cd_lines, cd_sectors, cd_skipped, cd_retried, cd_errors, cd_bad, cd_hits;    /* hits: faults that run.py --cd asked for */
     uint32_t most, over;                           /* lines of the longest frame; frames over a field */
     uint32_t draw_most, late, missing, full;       /* lines of the longest list; of render_counts */
     uint32_t late_at, every;                       /* the frame the last late one was in */

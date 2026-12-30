@@ -3,7 +3,8 @@
  *
  *    license:BSD-3-Clause
  *    A black box at the top right, counted again each second: pictures shown a second of 60 (yellow when some are missing), and what is taken
- *    of the RAM, the VRAM and the SPU's RAM, in KB. L2 and R2 together hide it and show it again. The other kinds have none of it.
+ *    of the RAM, the VRAM and the SPU's RAM, in KB; then what went wrong with the disc since the start: S sectors skipped, E reads that
+ *    failed, C sectors whose sum was wrong (99 at most; 0 on a drive that reads well). L2 and R2 together hide it and show it again. The other kinds have none of it.
  */
 #pragma once
 #include <stdint.h>

@@ -17,6 +17,11 @@ DuckStation is shared with other sessions: the runner waits until none runs.
 `run.py --kind test-slow --paced` is a disc that only goes at single speed. With `--paced` a script of two or three players (`_2p`, `_3p`) or of a death may have
 late sprites and still passes: the line says how many. No other script may.
 
+`make test-cd` (a minute) makes up what a real drive may do, on every Nth sector: skipped, taken too late, silence, an error, not ready, a
+wrong bit, or every Nth read's last Pause refused. Each has to be noticed and the game stay the same; and with a check off (the small letters) the run has to go wrong. `run.py
+--cd "S 20" -- SCRIPT` does one of them, `--on duckstation` too. With `"E 1"` nothing can be read and the stop screen has to come.
+Every other run fails when the disc's counters are not 0.
+
 | Check | What it compares | Reference |
 |---|---|---|
 | `tools/check_scenarios.py` | the arcade version, 98 scripts, 1.5 million frames: state, picture, sound | `tests/reference.txt`, upstream's |

@@ -117,8 +117,8 @@ def whole(folder):
     return master(folder, folder / "segasonic.bin", {**stages(folder), **{path.name: path for path in PACKED.iterdir()}})
 
 
-def test(folder, script, pictures=False):
+def test(folder, script, pictures=False, named=None):
     # (a folder of their own: macOS takes stage_09.bin for STAGE_09.BIN)
     shown = {path.name: path for kind in ("TILES", "SPR") for path in (*PACKED.glob(f"{kind}_??.BIN"), *PACKED.glob(f"{kind}_ALL.BIN"))} if pictures else {}
     shown.update((path.name, path) for path in PACKED.glob("SOUND*.BIN"))
-    return master(folder, folder / "discs" / f"{script}.bin", {**stages(folder), **shown, "TEST.SSI": SCRIPTS / f"{script}.ssi"})
+    return master(folder, folder / "discs" / f"{named or script}.bin", {**stages(folder), **shown, "TEST.SSI": SCRIPTS / f"{script}.ssi"})

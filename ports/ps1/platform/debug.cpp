@@ -28,7 +28,7 @@ struct {
 namespace {
 
 constexpr uint32_t kTogether = 3u << 8;    /* L2, R2 (psyqo::AdvancedPad's bits) */
-constexpr int kLines = 4, kColumns = 15, kPitch = 8, kMargin = 2;
+constexpr int kLines = 5, kColumns = 15, kPitch = 8, kMargin = 2;
 constexpr int kWidth = kColumns * ps1::kLetterWidth - 1 + 2 * kMargin, kHeight = kLines * kPitch - 1 + 2 * kMargin;
 constexpr int kLeft = 304 - kWidth, kTop = 16;
 constexpr uint32_t kSpuFirst = 0x1000;     /* the capture buffers are below */
@@ -58,6 +58,11 @@ void count(uint32_t fields) {
     line(s_text[1], "RAM ", now.ram, 4, "/2048K");
     line(s_text[2], "VRAM ", now.vram, 4, "/1024K");
     line(s_text[3], "SPU ", now.spu, 3, "/508K");
+    /* what the disc did wrong since the start: sectors skipped, the drive's errors and silences, sums that were wrong */
+    const auto two = [](uint32_t of) { return of < 99 ? of : 99u; };
+    line(s_text[4], "CD S", two(ps1::g_cd.skipped), 2, " E");
+    line(s_text[4] + 8, "", two(ps1::g_cd.retried > ps1::g_cd.bad ? ps1::g_cd.retried - ps1::g_cd.bad : 0), 2, " C");
+    line(s_text[4] + 12, "", two(ps1::g_cd.bad), 2, "");
 }
 
 }  // namespace

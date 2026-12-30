@@ -36,6 +36,7 @@ volatile uint32_t ps1_test_paced = 0x50414345u;
 /* run.py --pause: the frame after which the game is paused: EXIT chosen, CONTINUE again, and picked. With --show the run ends in the
    pause's step ps1_test_show, its picture at __arena_start */
 volatile uint32_t ps1_test_pause = 0xFFFFFFFEu;
+extern uint32_t ps1_test_cd_hits;    /* cd.cpp */
 }
 
 namespace ps1 {
@@ -131,6 +132,9 @@ static void over() {
     ps1_test.cd_sectors = g_cd.sectors;
     ps1_test.cd_skipped = g_cd.skipped;
     ps1_test.cd_retried = g_cd.retried;
+    ps1_test.cd_errors = g_cd.errors;
+    ps1_test.cd_bad = g_cd.bad;
+    ps1_test.cd_hits = ps1_test_cd_hits;
     ps1_test.late = render_counts.sprites_late;
     ps1_test.missing = render_counts.sprites_missing + render_counts.tiles_missing;
     ps1_test.full = render_counts.packets_full + render_counts.uploads_full + render_counts.list_full + render_counts.cache_full;

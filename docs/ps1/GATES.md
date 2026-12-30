@@ -64,6 +64,21 @@ The code and the state are over the plan's first budgets, and the reserve is use
 
 **For you**: does it feel right now, with the cross and with the stick? The ANALOG light goes on by itself; pressing the button turns the stick off, and that stays.
 
+## A disc that reads badly (2026-12-30)
+
+Asked for: what Sonic R and Guitar Hero 3 learned from real drives. Added to what was there (each sector's address, bounded waits, single speed):
+
+- each sector's own sum is checked in the RAM, a wrong one is read again;
+- a Nop and a Pause after an error of the drive, and 20 s of patience while it is not ready (a lid that was open);
+- the disc's counters on the debug box (`CD S E C`), on the stop screen, and in each test run, which fails when one is not 0;
+- `make test-cd`: seven faults made up, each noticed and the game the PC's; with a check off the run goes wrong (PCSX-Redux and DuckStation).
+
+Found on the way: when the drive refused the last Pause of a read, one sector too many was read, behind the buffer. No longer.
+The checks take 13 lines a sector, most of them while the program waits: over whole scripts 0 to 6 frames more are over a field (DuckStation, seven
+scripts of 4,000 to 14,000 frames), and none has a late sprite that had none before. Their 3.6 KB come from psyqo's heap, 2 KB now instead of 6 (56 bytes are used).
+
+**For you**: only a console shows whether it is right: `HARDWARE.md`, 9 and 11.
+
 ## Gate 6: a real game from the disc
 
 - By a scripted pad on the release: title, menu, player select, stages to the end, the count of CONTINUE?, a continue, game over, the ranking, and a new

@@ -67,7 +67,15 @@ void ps1::stop(uint32_t why, uint32_t what) {
     }
 }
 
-void ps1::discError() { stop(0xD15C0000u | (g_cd.retried & 0xFFFFu), g_cd.reads); }
+void ps1::discError() {
+    const uint32_t shown[] = {0xD15C0000u | (g_cd.retried & 0xFFFFu), cdSector(), g_cd.skipped << 16 | (g_cd.bad & 0xFFFFu), g_cd.errors << 16 | (g_cd.error & 0xFFFFu), g_cd.reads, g_frames};
+    ramsyscall_printf("SEGA DISC sector %u: %u reads, tried again %u, skipped %u, bad %u, errors %u, the last %04x, frame %u\n", shown[1], shown[4], static_cast<unsigned>(g_cd.retried),
+                      static_cast<unsigned>(g_cd.skipped), static_cast<unsigned>(g_cd.bad), static_cast<unsigned>(g_cd.errors), static_cast<unsigned>(g_cd.error), shown[5]);
+    psyqo::Kernel::fastEnterCriticalSection();
+    showNumbers(0x700070u, shown, 6);
+    for (;;) {
+    }
+}
 
 /* every vertical blank */
 static void watch() {

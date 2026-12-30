@@ -37,8 +37,11 @@ Stacks: 6 KB for the machine, 8 KB for the game; under 1 KB of each was used.
   the next field.
 - **Stages.** `platform_stage_start` reads `STAGE_NN.BIN` (code and data) into one room. Its first part is the floors, which the title
   still reads after a stage: the title's block goes at the end of the room.
-- **Disc** (`cd.cpp`). Each sector's own address is checked, a wrong one is read again, every wait has an end, and after a failure
-  the drive goes on at single speed.
+- **Disc** (`cd.cpp`). A real drive skips sectors without an error when it is served late, so each sector's own address is checked and a
+  skipped one sought again. Each sector's own sum (the 4 bytes behind its data) is checked in the RAM, while the program waits, and a wrong
+  one read again. Every wait has an end; after a failure the read goes on from the last good sector, at single speed. After an error of the
+  drive a Nop (which alone makes it forget an opened lid) and a Pause come first, and one that is not ready is asked for 20 s. Then
+  the stop screen: `D15C` and the tries, the sector, skipped and bad ones, errors and the last one's status and number, reads, frames.
 - **Crash screen** (`crash.cpp`). Numbers in rectangles, no texture memory: exceptions, hangs, a disc that cannot be read, and a call to a
   function whose stage is not loaded.
 - **Test build** (`test_run.cpp`). Plays `TEST.SSI` from the disc and keeps hashes and times in memory, which `tools/ps1/exe/run.py` reads.

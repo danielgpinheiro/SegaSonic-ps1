@@ -36,7 +36,7 @@ CPP_INCLUDES = ["build/ps1", "build/ps1pack", "ports/ps1/platform", "ports/ps1/t
                 "build/nugget/third_party/EABase/include/Common"]
 OWN_NAMES = ("-Dsnprintf=game_snprintf", "-Dvsnprintf=game_vsnprintf")    # (the SDK has its own)
 NOT_ITS_SOUND = (ROOT / "console/jingle.c", ROOT / "src/sound/tables.c")    # (ports/ps1/sound/jingle.c, build/ps1pack/sound_ps1.c)
-HEAP_LEAST = 6 * 1024     # (psyqo takes 56 bytes of it)
+HEAP_LEAST = 2 * 1024     # (psyqo takes 56 bytes of it at the start, and nobody any later: each test run says how much)
 FPU = re.compile(r"^[0-9a-f]+:\t([a-z.0-9]+)[^\n]*\$f[0-9]", re.M)
 
 
