@@ -36,7 +36,7 @@ def progress(name):
 
 
 def console(folder, at):
-    """(the CPU's lines of each frame, free of the two stacks, sprites late, missing)"""
+    """(the CPU's lines of each frame, free of the two stacks, sprites late, missing, how many frames a kept number is the worst of)"""
     ram = (folder / "ram.bin").read_bytes()
     head = struct.unpack_from(f"<{run.HEAD}I", ram, at)
     frames, wanted, stack, fiber = head[2:6]
@@ -44,7 +44,7 @@ def console(folder, at):
     while (wanted - 1) // each >= 16384:
         each *= 2
     lines = np.frombuffer(ram, np.uint8, (frames + each - 1) // each, at + 4 * run.HEAD + 8192)
-    return np.repeat(lines, each)[:frames], stack, fiber, head[14], head[15]
+    return np.repeat(lines, each)[:frames], stack, fiber, head[14], head[15], each
 
 
 def main():
@@ -63,7 +63,7 @@ def main():
         rows = dict(zip(plays, pool.map(progress, plays)))
     stages, stacks = {}, []
     for name, folder in sorted(plays.items()):
-        lines, stack, fiber, late, missing = console(folder, at)
+        lines, stack, fiber, late, missing, each = console(folder, at)
         of = rows[name][:len(lines)]
         lines = lines[:len(of)]
         stacks.append((stack, fiber))
@@ -75,7 +75,8 @@ def main():
             if played.sum() < 600:    # (only its start: another play has the whole of it)
                 continue
             mine = lines[played]
-            entry = (name, mine, int((lines[(of[:, 0] == cleared) & ~played] == 255).sum()), late, missing, np.flatnonzero(played)[mine == 255])
+            entry = (name, mine, int((lines[(of[:, 0] == cleared) & ~played] == 255).sum()), late, missing,
+                     np.unique(np.flatnonzero(played)[mine == 255] // each) * each)    # (a long play keeps the worst of 4: counted once)
             stages.setdefault(scripts.STAGE_ORDER[cleared], []).append(entry)
     memory = {}
     for line in (ROOT / "build/ps1pack/sizes.txt").read_text().splitlines():
@@ -90,7 +91,7 @@ def main():
         every = np.concatenate([one[1] for one in stages[stage]])
         within = every[every < 255]
         print(f"| {stage:02X} | {len(stages[stage])} | {len(every)} | {np.median(every):.0f} | {np.percentile(every, 95):.0f} | {np.percentile(every, 99):.0f} | {within.max()} | "
-              f"{int((every == 255).sum())} | " + " | ".join(map(str, memory.get(stage, ("?",) * 3))) + " |")
+              f"{sum(len(one[5]) for one in stages[stage])} | " + " | ".join(map(str, memory.get(stage, ("?",) * 3))) + " |")
     print(f"\n{len(plays)} plays; the least free of the stacks: {min(one[0] for one in stacks)} and {min(one[1] for one in stacks)} bytes")
     if asked.scripts:
         for stage, all_of in stages.items():

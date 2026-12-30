@@ -76,8 +76,12 @@ def redux(name, image, at, folder, limit, ram):
 
 
 def duckstation(name, image, at, folder, limit, ram, others=None, more=()):
-    while any(subprocess.run(["pgrep", "-x", other], capture_output=True).returncode == 0 for other in ("DuckStation", "duckstation-regtest")):
-        time.sleep(0.5)    # (another session's)
+    # (another session's, which may have a row of runs: it is ours when it was free for a minute, or at once when nobody had it)
+    others_at = 0
+    while (busy := any(subprocess.run(["pgrep", "-x", other], capture_output=True).returncode == 0 for other in ("DuckStation", "duckstation-regtest"))) \
+            or time.time() - others_at < 60:
+        others_at = time.time() if busy else others_at
+        time.sleep(1)
     settings = {"Main/EmulationSpeed": 0, "GPU/UseThread": "false", "BIOS/SearchDirectory": EMU.parent / "data/bios", "BIOS/PathNTSCU": "SCPH101.BIN",
                 "BIOS/PatchFastBoot": "true", "BIOS/TTYLogging": "true", "MemoryCards/Card1Type": "None", "MemoryCards/Card2Type": "None", **(others or {})}
     if ram == 8:

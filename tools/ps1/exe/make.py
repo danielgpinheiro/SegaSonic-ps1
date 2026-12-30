@@ -61,13 +61,16 @@ def flags_of_compiler():
     return ["-fno-fuse-ops-with-volatile-access"] if "-ffuse-ops-with-volatile-access" in known else []
 
 
-def script(resident, sizes, ram):
-    """link.ld with the sections of these objects: 'sizes' None at first (the room's size is not known), then {section: bytes}"""
+def script(resident, sizes, ram, arena=None):
+    """link.ld with the sections of these objects: 'sizes' None at first (the room's size is not known), then {section: bytes}; 'arena': so much for the
+    pictures' data, and no more"""
     files = list(overlays.FILES.items())
     code_of = {stage: number for number, (_, stages) in enumerate(files) for stage in stages}
     names = [f"*{overlays.object_name(source)}" for source, _ in files]
     groups = [*blocks.BLOCKS, *((scene,) for scene in blocks.SCENES)]
     text = (HERE / "link.ld").read_text().replace("RAM_SIZE", f"{ram * 1024 * 1024:#x}").replace("HEAP_LEAST", str(HEAP_LEAST))
+    if arena:
+        text = text.replace("__arena_end = __ram_top - " + str(HEAP_LEAST), f"__arena_end = __arena_start + {arena}")
     text = text.replace("NOT_STAGES", f"EXCLUDE_FILE({' '.join(names)})")
     for kind in (".text", ".rodata"):
         text = text.replace(f"RESIDENT{kind}", " ".join(f"*{file}({' '.join(mine)})" for file, every in sorted(resident.items())
@@ -135,8 +138,13 @@ def program(kind, ram=2):
     gcc = build.run([PREFIX + "gcc", "-march=mips1", "-mabi=32", "-EL", "-msoft-float", "-print-libgcc-file-name"]).stdout.strip()
     elf, where = folder / "segasonic.elf", folder / "link.ld"
     sizes = None
+    # (test-room, for run.py --ram 8: the tests' own lists lie above the 2 MB, and the sprites get what the release has for them)
+    arena = None
+    if kind == "test-room":
+        known = symbols(OUT / "release/segasonic.elf")
+        arena = known["__arena_end"] - known["__arena_start"]
     for _ in range(2):
-        where.write_text(script(resident, sizes, ram))
+        where.write_text(script(resident, sizes, ram, arena))
         build.run([PREFIX + "ld", "-EL", "--gc-sections", "--no-check-sections", "--no-warn-mismatch", "-T", where, "-Map", folder / "segasonic.map", "-o", elf, *objects, data, library, gcc])
         sizes = sections(elf)
     known = (".header", ".text", ".rodata", ".data", ".bss", ".scratchpad", ".stage_", ".code_", ".debug_")
