@@ -1,8 +1,14 @@
 # Testing
 
+`make test-fast` (about a minute, before each commit) looks for every problem that was found once and can be seen without an emulator; `make test-full` (5 to 6
+minutes, before a feature is called done) for the others too, in PCSX-Redux and DuckStation. [REGRESSIONS.md](REGRESSIONS.md) has a line for each: what it was, its cause,
+its fix and its test. They need the data of `make ps1-data` and the scripts of `make test-home`; what is not there is SKIPPED, which is no pass. `KNOWN` is a problem listed
+as open or accepted, no worse than it was. `tools/ps1/prove_regress.py REG-018` puts a problem back in a copy of the repository and shows that its test fails; the copies go to
+`../../work/worktrees`. What nobody but a person or a console can see is in [REGRESSION_MANUAL.md](REGRESSION_MANUAL.md).
+
 `python3 tools/ps1/exe/idle.py` leaves the release alone for two hours of the game (PCSX-Redux, or some minutes with `--on duckstation`) and compares what it does with the PC build left alone.
 
-`make test-host` runs everything the Mac can. `make test-home` is its short part (4 minutes): run it before each commit.
+`make test-host` runs everything the Mac can. `make test-home` is its short part (4 minutes): run it after a change of the game's code.
 
 `make test-logic` (10 minutes, after a `make test-home`, whose scripts and references it uses) runs the logic compiled for the
 PS1, on the data as the PS1 has it, in our CPU simulator: the hashes must be the references', and a read of a stage's data that would
@@ -17,8 +23,8 @@ DuckStation is shared with other sessions: the runner waits until none runs.
 `run.py --kind test-slow --paced` is a disc that only goes at single speed. With `--paced` a script of two or three players (`_2p`, `_3p`) or of a death may have
 late sprites and still passes: the line says how many. No other script may.
 
-`make test-cd` (a minute) makes up what a real drive may do, on every Nth sector: skipped, taken too late, silence, an error, not ready, a
-wrong bit, or every Nth read's last Pause refused. Each has to be noticed and the game stay the same; and with a check off (the small letters) the run has to go wrong. `run.py
+`make test-cd` (a minute) makes up what a real drive may do, on every Nth sector: skipped, taken too late, silence, given up
+in the middle (A), an error, not ready, a wrong bit, or every Nth read's last Pause refused. Each has to be noticed and the game stay the same; and with a check off (the small letters) the run has to go wrong. `run.py
 --cd "S 20" -- SCRIPT` does one of them, `--on duckstation` too. With `"E 1"` nothing can be read and the stop screen has to come.
 Every other run fails when the disc's counters are not 0.
 

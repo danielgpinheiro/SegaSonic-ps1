@@ -219,9 +219,10 @@ def show_pause(name, frame, step, folder, at, on):
     words = np.zeros_like(other)
     for top in (16, 96, 112):
         words[top:top + 8, 120:200] = True
+    rows = words.any(1)[:, None] & ~words
     path = render.OUT / f"{name}-{frame}-pause-{step}.png"
     render.png(path, np.concatenate([render.rgb(host.astype(np.uint16)), render.rgb(console), np.repeat((other * 255).astype(np.uint8)[..., None], 3, 2)], 1))
-    print(f"{path}: {(other & ~words).sum()} pixels are not the frame's in grey, {(other & words).sum()} are the words'")
+    print(f"{path}: {(other & ~words).sum()} pixels are not the frame's in grey, {(other & rows).sum()} of them beside the words, {(other & words).sum()} are the words'")
     shutil.rmtree(mine)
     image.unlink()
     image.with_suffix(".cue").unlink()

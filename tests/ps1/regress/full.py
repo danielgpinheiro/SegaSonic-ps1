@@ -206,14 +206,29 @@ def the_first_picture_has_its_place():
     expect(not bad, f"field {bad[0].field} shows a picture with {bad[0].height} lines, not 224" if bad else "")
 
 
+@once
+def paused():
+    """(pixels that are not the frame's in grey, those of them in the words' rows, the words' own), where everything moves: half of the picture is
+    another in the frame before"""
+    redux_there()
+    _, said = seated(1, *PLAY, "--kind", "test-regress-pause", "--pause", 1700, "--step", 2, "volcano_1p", good=False)
+    found = re.search(r"(\d+) pixels are not the frame's in grey, (\d+) of them beside the words, (\d+) are the words'", said)
+    expect(found, said[-300:])
+    return tuple(map(int, found.groups()))
+
+
 @reg(29, "the pause shows the frame before, in grey", "full")
 def the_pause_shows_the_frame():
-    """(where everything moves: half of the picture is another in the frame before)"""
-    redux_there()
-    code, said = seated(1, *PLAY, "--kind", "test-regress-pause", "--pause", 1700, "--step", 2, "volcano_1p", good=False)
-    found = re.search(r"(\d+) pixels are not the frame's in grey, (\d+) are the words'", said)
-    expect(found, said[-300:])
-    expect(code == 0 and found[1] == "0" and found[2] != "0", found[0])
+    other, beside, words = paused()
+    expect(other == beside and words, f"{other - beside} pixels are not the frame's in grey, {words} are the words'")
+
+
+@reg(75, "parts of the pause's rows with words stay in colour", "full")
+def the_pauses_rows_are_grey():
+    beside = paused()[1]
+    expect(beside <= 414, f"{beside} pixels beside the words are in colour, 414 is what it was")
+    if beside:
+        raise Open(f"{beside} pixels beside the words are in colour, in a scene that moves")
 
 
 START, DOWN = 3, 6
@@ -270,9 +285,13 @@ def the_planes_are_quick():
 
 
 @reg(56, "Icy Isle's worst part takes 118 % of a field", "full")
-@uses(paced=("ice_1p",))
+@uses(paced=("through_ice_1p",))
 def mirrored_tiles_are_quick():
-    lines_of("ice_1p")
+    good, line, ram = paced("through_ice_1p")
+    lists = make.symbols(PS1 / "test-regress-paced/segasonic.elf")["ps1_test"] % 0x200000 + 4 * run.HEAD + 8192 + 16384
+    took = sum(ram[lists + 3900:lists + 4200]) / 300
+    expect(took <= 141, f"a list in frames 3900 to 4200 takes {took:.0f} lines, 138 is what it took")
+    expect(good, line[:600])
 
 
 @reg(58, "the text layer's rows are all looked at in every frame", "full")

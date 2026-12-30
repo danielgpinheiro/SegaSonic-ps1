@@ -127,7 +127,8 @@ FULL_BREAKS = {
     29: Break([(GPU, "uint32_t ps1::gpuHidden() { return s_picture ^ 1u; }", "uint32_t ps1::gpuHidden() { return s_picture; }")]),
     30: Break([(GPU, "    psyqo::Hardware::GPU::Ctrl = 0x07000000u | 24u | 248u << 10;\n", "")], RELEASE),
     39: Break([(SPRITES, " && render_set() != 17u)", ")")]),
-    41: SLOWLY,
+    # (single speed)
+    41: Break([(CD, "m_mode = slow ? 0x20 : 0xA0;", "m_mode = 0x20;")]),
     42: SLOWLY,
     45: WATCHED,
     # (psyqo's own fault, oftener: an interrupt of the timer that does not come, twice a minute)

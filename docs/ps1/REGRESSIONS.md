@@ -17,15 +17,15 @@ Written 2026-12-30 at `e702db3`, before any test was made from it. One entry for
 |---|---|---|---|---|---|
 | Disc reading and the disc's image | 7 | 7 | 0 | 0 | 0 |
 | Program, memory and what the logic reads | 10 | 10 | 0 | 0 | 0 |
-| Drawing: lists, textures, video memory | 13 | 11 | 2 | 0 | 0 |
+| Drawing: lists, textures, video memory | 14 | 11 | 2 | 1 | 0 |
 | Data made at build time | 5 | 4 | 1 | 0 | 0 |
 | Sprites from the disc in time | 7 | 5 | 0 | 1 | 1 |
 | Sound | 7 | 6 | 0 | 1 | 0 |
 | Pads, stick, mouse, vibration | 4 | 4 | 0 | 0 | 0 |
 | Speed | 6 | 5 | 0 | 1 | 0 |
 | Building it | 4 | 3 | 1 | 0 | 0 |
-| The tests themselves | 11 | 7 | 2 | 2 | 0 |
-| **All** | **74** | **62** | **6** | **5** | **1** |
+| The tests themselves | 11 | 8 | 2 | 1 | 0 |
+| **All** | **75** | **63** | **6** | **5** | **1** |
 
 ## Disc reading and the disc's image
 
@@ -71,6 +71,7 @@ Written 2026-12-30 at `e702db3`, before any test was made from it. One entry for
 | REG-028 | Remains of sprites that erase others | the mask bits of the frame before were left | `cf379e2` `render/render.c` | CC 04:24 | Mac | fixed | medium | now: `make test-render`'s limits |
 | REG-029 | The pause showed the frame before in grey | the picture on show was taken for the one just made | `78086d3` `platform/gpu.cpp` | CC 10:18-10:24 | PX | fixed | high | now: `run.py --pause`, in no make target. L4 |
 | REG-030 | The first loading picture jumped 8 lines at boot | the display's 224 lines were set after the first reads | `e58b72b` `platform/gpu.cpp` | CC 15:41-15:44 | DS | fixed | high | now: none. L4: the display range at the first picture |
+| REG-075 | Parts of the pause's rows with words stay in colour (a red patch beside PAUSE in the volcano) | the frame is drawn a second time for the words, from a state that already moved on, and what changed is taken for the words | none | the test of REG-029, 2026-12-30 | PX | open | high | - |
 
 ## Data made at build time
 
@@ -146,7 +147,7 @@ Written 2026-12-30 at `e702db3`, before any test was made from it. One entry for
 | REG-068 | A check that failed was not reported | an empty message was taken for no failure | `4f84cac` `tools/ps1/sim/check_logic.py` | CC 02:49 | Mac | fixed | medium | L3: as above |
 | REG-069 | The game played by itself in the attract mode | PCSX-Redux read a gamepad connected to the Mac | `0467efd` `tools/ps1/exe` | CC 14:46-14:51 | PX | fixed | high | L1: every run sets the keyboard |
 | REG-070 | A test disc without a file the program needs: a hang, later a crash loop and a 112 GB log | the test's disc is made from a shorter list than the release's | `fc00bc3`, again `7320c59` `tools/ps1/exe/run.py` | CC 06:43, 17:01 | PX | fixed then returned | high | now: the log is limited. L1: the lists compared |
-| REG-071 | Wrong numbers, or a run that dies, after a rebuild while it runs | the run reads addresses from the new program | none: only a written rule | CC 08:06, 10:46, 11:22, 13:17 | tools | open | high | L1: a lock by program. It is a change of a tool, so I ask first |
+| REG-071 | Wrong numbers, or a run that dies, after a rebuild while it runs | the run reads addresses from the new program | `59a98d0` `tools/ps1/exe/make.py` (`hold`): a lock by program | CC 08:06, 10:46, 11:22, 13:17 | tools | fixed | high | - |
 | REG-072 | PCSX-Redux ended too early on a busy Mac | the limit was in the Mac's seconds | `0467efd` `tools/ps1/exe/run.py` | CC 08:47, 15:19 | PX | fixed | medium | L3: the limit counts fields |
 | REG-073 | A frame-by-frame check that starts again each frame | `testOpen` was called on every frame | `807d48e` `platform/test_run.cpp` | CC 11:57 | PX | fixed | medium | now: every script would differ |
 | REG-074 | `through_whole_1p` does not end in PCSX-Redux | its Lua gives up at about 65,500 fields | none; played in DuckStation | CC 14:51, 19:42; TESTING | PX | open | high | L4 in DuckStation, SKIPPED in PCSX-Redux |
