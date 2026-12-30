@@ -36,7 +36,8 @@ So the image's bytes are the same only from the same commit, the same ROM set an
 is taken of the RAM, the VRAM and the sound chip's RAM (without its first 4 KB, which it uses itself). L2 and R2 together hide it and show it again.
 Its box takes 8 KB of the sprites' memory.
 
-It is not licensed: no Sony text or logo is in it. An emulator plays it; a console needs what lets it start such discs.
+It is not licensed: no Sony text or logo is in it. An emulator plays it; a console needs what lets it start such discs. `PS1_LICENSE=your/LICENSE.DAT make debug`
+(or `make ps1`) puts a licence file of your own in sectors 0 to 11, for a console that looks for it.
 
 ## Playing
 

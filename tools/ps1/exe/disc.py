@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PACKED = ROOT / "build/ps1pack/disc"
 SCRIPTS = ROOT / "build/ps1test/scripts"
 MKPSXISO = Path(os.environ.get("MKPSXISO") or shutil.which("mkpsxiso") or ROOT.parent.parent / "third_party/mkpsxiso-2.30-Darwin/bin/mkpsxiso")
+LICENSE = os.environ.get("PS1_LICENSE")    # (a LICENSE.DAT of your own, for a console that asks for it: never in the repository)
 SETS = 19
 KINDS = ("STAGE", "TILES", "SOUND", "SPR")
 # (a stage's files one after another: read together)
@@ -74,12 +75,15 @@ def master(folder, image, files):
         return f'<file name="{name}" type="data" source="{path}" date="{DATE}"/>\n'
 
     inside = "".join(entry(name, files[name]) for name in NAMES if name in files)
+    if LICENSE and not Path(LICENSE).is_file():
+        sys.exit(f"PS1_LICENSE: {LICENSE} is not there")
+    licence = f'<license file="{Path(LICENSE).resolve()}"/>\n' if LICENSE else ""
     where = work / "disc.xml"
     where.write_text(f'''<?xml version="1.0" encoding="UTF-8"?>
 <iso_project image_name="{image}" cue_sheet="{image.with_suffix(".cue")}">
 <track type="data">
 <identifiers system="PLAYSTATION" application="PLAYSTATION" volume="SEGASONIC" volume_set="SEGASONIC" publisher="HOMEBREW" data_preparer="MKPSXISO" creation_date="{DATE}00" modification_date="{DATE}00"/>
-<directory_tree>
+{licence}<directory_tree>
 {entry("SYSTEM.CNF", work / "SYSTEM.CNF")}{entry("FILES.TBL", work / "FILES.TBL")}{entry("SSONIC.EXE", folder / "segasonic.exe")}{entry("VERSION.TXT", folder / "VERSION.TXT")}<dir name="DATA" date="{DATE}">
 {inside}</dir>
 {entry("PAD.BIN", work / "PAD.BIN")}</directory_tree>
