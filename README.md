@@ -1,3 +1,9 @@
+# SegaSonic The Hedgehog — PlayStation port (`ps1` branch)
+
+This branch is a port of *SegaSonic The Hedgehog* to the **unmodified Sony PlayStation**, made on top of
+[cheviman's native port](https://github.com/cheviman/segasonic-port) and the decompilation described below. To build and
+play it: **[PlayStation port](#playstation-port-this-fork)**.
+
 # SegaSonic The Hedgehog — native port
 
 <a href="https://recomplauncher.com/game/segasonic-port"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
@@ -326,6 +332,66 @@ have to be the same on all, and each has to end as its case says.
 Where the processor draws, it may do it on several threads, a band of rows each (`runtime/src/workers.c`): the frames
 are the same. `SEGASONIC_VIDEO=cpu` in the environment keeps the whole picture on the processor on any system.
 
+## PlayStation port (this fork)
+
+The whole game on an unmodified PlayStation (2 MB of RAM): every stage with Sonic, Ray and Mighty, one to three players,
+TIME ATTACK, STAGE SELECT, the English captions, saves on a memory card and DualShock vibration. The game's own C runs at
+60 frames a second, and its state is the PC version's on every frame of the test scripts. No ROM, no converted data and no
+disc image is here or distributed: you make the disc from your own ROM set, with one command.
+
+It was tested in DuckStation (with a console's BIOS) and PCSX-Redux. A first try on a real console (2026-12-30) found five
+problems, which are fixed since; the fixes have **not been verified on a console yet**. In the busiest places some frames
+take longer than a 60th of a second, and with two or three players a character's picture can come late from the disc.
+
+### Building the disc
+
+You need your own copy of the arcade's ROM set, MAME's `sonic` (Japan, rev. C: the same `sonic.zip` as above), and:
+
+| Tool | On macOS |
+|---|---|
+| CMake 3.20 or newer, a C and C++ compiler, `make`, `git` | Xcode's command-line tools, `brew install cmake` |
+| Python 3.10 or newer with NumPy | `python3 -m pip install numpy` |
+| `mipsel-none-elf-gcc` | `brew install pcsx-redux/mips/mipsel-none-elf-gcc` |
+| liblz4 | `brew install lz4` |
+| [mkpsxiso](https://github.com/Lameguy64/mkpsxiso/releases) 2.x | on the `PATH`, or `MKPSXISO=` its path |
+
+```bash
+git clone --recursive -b ps1 --single-branch https://github.com/danielgpinheiro/SegaSonic-ps1.git
+cd SegaSonic-ps1
+tools/ps1/make_disc.sh /path/to/sonic.zip
+```
+
+The disc is `build/ps1/release/segasonic.bin` with its `segasonic.cue`. It has the game's data in it: **it is yours alone,
+never share it**. Open the `.cue` in an emulator, with a PlayStation BIOS of your own. The full guide, with the options, a
+licence file of your own, consoles and what to do when a step fails: **[docs/ps1/BUILD.md](docs/ps1/BUILD.md)**.
+
+### Playing it
+
+| | |
+|---|---|
+| Move (the trackball) | the d-pad, a DualShock's left stick, or a PlayStation mouse |
+| Jump, spin | Cross or Square |
+| Join, pause | Start |
+| Players 2 and 3 | port 2, or a multitap in port 1 |
+| Saves | a memory card, one block |
+
+OPTIONS → TRACKBALL sets how the pad and the stick roll Sonic. More in [docs/ps1/CONTROLS.md](docs/ps1/CONTROLS.md); what is
+not as on the arcade board in [docs/ps1/DIFFERENCES.md](docs/ps1/DIFFERENCES.md).
+
+### PlayStation credits
+
+- **The game's code**: Sebastian Toyos ([cheviman](https://github.com/cheviman)), who decompiled it and made the native port
+  this one runs. Without that work there would be nothing to port.
+- **PlayStation port** (`ports/ps1/`, `tools/ps1/`, `docs/ps1/`): [danielgpinheiro](https://github.com/danielgpinheiro).
+- [psyqo and nugget](https://github.com/pcsx-redux/nugget), the SDK: the PCSX-Redux authors (MIT).
+- [mkpsxiso](https://github.com/Lameguy64/mkpsxiso): Lameguy64 and contributors. [LZ4](https://lz4.org): Yann Collet.
+- [psx-spx](https://psx-spx.consoledev.net), what the console's chips do: Martin “nocash” Korth and contributors.
+- [DuckStation](https://github.com/stenzek/duckstation) and [PCSX-Redux](https://github.com/grumpycoders/pcsx-redux), the
+  emulators it was tested in.
+
+The full list, with the licences, is in [docs/ps1/CREDITS.md](docs/ps1/CREDITS.md). The PlayStation port is not affiliated
+with or endorsed by SEGA or Sony. The licence is the project's own, BSD 3-Clause.
+
 ## This repository and segasonic-decomp
 
 [segasonic-decomp](https://github.com/cheviman/segasonic-decomp) is the decompilation: the faithful
@@ -349,6 +415,7 @@ ports/android/          Android: its build with the NDK, without Gradle (android
                         controls (ports/sdl/touch.c) and SegaSonic APK, the tool that makes the APK on the
                         player's computer (apk/)
 ports/anbernic/         Anbernic's H700 handhelds: the build with Zig (zig_aarch64.cmake), the launcher
+ports/ps1/              the PlayStation (this fork): its platform layer; tools/ps1/ has its converters and tests
 runtime/src/workers.c   the video's rows on several threads, as the game devices draw it
 tools/make_screenshots.py  the screenshots above
 tools/check_crt.py, check_crt_arcade.py, check_window.py  the checks of PIXELS and of the window itself

@@ -1,26 +1,35 @@
-# Building the PS1's disc
+# Build SegaSonic The Hedgehog for PlayStation yourself
 
-You need your own ROM set of SegaSonic The Hedgehog (the arcade's `sonic`, World). None of it is in this repository, and the disc is made from it:
-**the image is yours alone, never share it.**
+*Back to the [project README](../../README.md#playstation-port-this-fork).*
+
+You need your own ROM set of SegaSonic The Hedgehog: MAME's `sonic` (Japan, rev. C), the `sonic.zip` of 18 files. None of it is in this repository, and
+the disc is made from it: **the image is yours alone, never share it.**
+
+Checked on macOS (Apple silicon). Linux should work and was not tried; on Windows use WSL, not tried either.
 
 ## What has to be there
 
 | Tool | For | macOS (Homebrew) |
 |---|---|---|
-| CMake, a C and C++ compiler | the game on the computer, which makes and checks the data | `brew install cmake`, Xcode's tools |
+| CMake 3.20 or later, a C and C++ compiler, `make` | the game on the computer, which makes and checks the data | `brew install cmake`, Xcode's tools |
 | Python 3.10 or later with numpy | the converters | `python3 -m pip install numpy` |
-| `mipsel-none-elf-gcc` (16.x was used) | the PS1's program | PCSX-Redux's `tools/macos-mips` formulas, or any mipsel bare-metal GCC |
+| `mipsel-none-elf-gcc` (16.x was used) | the PS1's program | `brew install pcsx-redux/mips/mipsel-none-elf-gcc`; Linux: nugget's [guide](https://github.com/pcsx-redux/nugget/blob/main/psyqo/GETTING_STARTED.md) |
 | liblz4 | packing the sprites | `brew install lz4` |
 | `mkpsxiso` 2.x (2.30 was used) | the disc's image | https://github.com/Lameguy64/mkpsxiso/releases; on the `PATH`, or `MKPSXISO=` its path |
-| git | upstream's submodules, and psyqo, fetched at the pinned commit | |
+| git | upstream's submodules, and psyqo, fetched at the pinned commit (the first build needs the network) | Xcode's tools |
 
 About 2 GB of disk. No emulator, no Sony tools or libraries.
 
-## The command
+## The commands
 
 ```bash
+git clone --recursive -b ps1 --single-branch https://github.com/danielgpinheiro/SegaSonic-ps1.git
+cd SegaSonic-ps1
 tools/ps1/make_disc.sh PATH_TO_YOUR_ROM_SET      # a folder with its files, or a .zip
 ```
+
+With mkpsxiso somewhere else: `MKPSXISO=/path/to/mkpsxiso tools/ps1/make_disc.sh …`. Take the sources with git and not as GitHub's ZIP, which has neither
+the submodules nor the commit the title shows.
 
 It takes some minutes, most of it once. The disc is `build/ps1/release/segasonic.bin` with its `.cue`. The same sources and tools give the same
 bytes.
@@ -50,6 +59,16 @@ It is not licensed: no Sony text or logo is in it. An emulator plays it; a conso
 | Saves | a memory card in slot 1 or 2, one block, asked for first (`docs/ps1/CARD.md`) |
 
 More in `docs/ps1/CONTROLS.md`; what is not as on the arcade board in `docs/ps1/DIFFERENCES.md`.
+
+## When a step fails
+
+| What you see | What to do |
+|---|---|
+| `… is not there` | install what the line names, or put it on the `PATH` |
+| `which ROM set?` | give the path of the folder or the zip; `rom/` has none yet |
+| the ROM is refused, or a file is missing | `python3 tools/verify_rom.py` says which; it has to be the Japanese rev. C set, all 18 files |
+| `build/nugget is at …` | delete `build/nugget`: the next build fetches it again at the right commit |
+| something odd after an update | `git submodule update --init`, then the command again |
 
 ## Tests
 

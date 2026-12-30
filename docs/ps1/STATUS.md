@@ -14,12 +14,12 @@
 **Phase 5 done 2026-12-30: Gate 5 passed in the emulator** (`docs/ps1/STREAMING.md`). `make test-disc`. No sprite missing or late with one
 player; two and three measured.
 
-**Phases 6 to 10: what could be done without a person or a console is reported gate by gate in `docs/ps1/GATES.md`.** Branch `phase-6`.
+**Phases 6 to 10: what could be done without a person or a console is reported gate by gate in `docs/ps1/GATES.md`.** Branch `ps1` (`phase-6` until 2026-12-30).
 The user's first console test (2026-12-30) found five things, all fixed: `GATES.md`, "Your console test". A disc with them awaits the user.
 Open for the user: the mixing by halves (`RENDER_DIFFS.md`), how the controls feel, how it sounds, and everything on a console.
 
 - Mode (user, 2026-12-29): fully autonomous through the phases; ask only what cannot be decided here. Rule 8 of `PLAN.md`
-  still holds: no pushes unless asked.
+  still holds: no pushes unless asked. Asked on 2026-12-30: public at `danielgpinheiro/SegaSonic-ps1`, remote `fork`, branch `ps1`.
 - ROM set: `rom/` (the zip and its 18 files; the build reads the loose files).
 - Baseline: `python3 tools/check_scenarios.py`, 98 of 98, about 5 minutes with 8 jobs. Run it in the background.
 - The logic's CPU time, estimated by our R3000A simulator (`tools/ps1/sim/mipsim.c`): medians 31,000 to 95,000 cycles a frame,

@@ -9,7 +9,7 @@ a console must say is marked "you".
 | 7: event logs match, songs play and loop, 60 fps holds | the logs and songs pass; **the listening is yours**; the speed as in Gate 8 |
 | 8: every stage finished with every character, scripts match, a table of the worst frames and memory | passed in the emulators: all plays match the PC's; the frames over a field are in the table, and some sprites come late (decision 3) |
 | 9: the full game alone and by three; saves survive a power cycle | passed in the emulators, by scripted players |
-| 10: release candidate on real hardware; only source and tools published | a candidate is there; **hardware is yours**; nothing was published |
+| 10: release candidate on real hardware; only source and tools published | a candidate is there; **hardware is yours**; the source and tools are public since 2026-12-30 |
 
 **The disc**: `build/ps1/release/segasonic.cue`, made by `tools/ps1/make_disc.sh` (`BUILD.md`). It has the game's data in it: it is never to be shared.
 
@@ -21,7 +21,7 @@ a console must say is marked "you".
 | 2 | **The mixing by halves**: water, glass and lights a little lighter or darker than on the board (`RENDER_DIFFS.md`) | Accept it. Nearer costs the GPU a third of a field more in the ice stages |
 | 3 | **Late sprites with two and three players**: a character's last picture stays for some frames | Accept it for now. The next step would be stronger packing of the characters, not a limit of players |
 | 4 | **How the ball feels**, with cross, stick and mouse | Try OPTIONS > TRACKBALL |
-| 5 | **Writing to upstream's author** (`PROPOSAL.md`), and publishing anything | Nothing was sent or pushed. It waits for you |
+| 5 | **Writing to upstream's author** (`PROPOSAL.md`) | Nothing was sent. It waits for you. The source is public since 2026-12-30, as you asked: `danielgpinheiro/SegaSonic-ps1`, branch `ps1`, no game data and no disc |
 
 ## Memory, against the plan
 
@@ -133,4 +133,4 @@ attract mode): **the state is the PC's on every frame of all 61**. Lines are the
   commit `60c0e46` in both. The disc without `art/` was played too (attract mode, both emulators). Without `art/`, or from another commit (the version stamp), the bytes differ. **The candidate here is that one.**
 - **10.4** The whole history since upstream's commit was searched for the game's data: 575 files of the history against every file of the game, none has any of it (`tools/ps1/check_history.py`).
 - **10.5** `BUILD.md`, `DIFFERENCES.md`, `CREDITS.md`; the lessons are in the workspace's `docs/ports/segasonic/83-segasonic-ps1-port-lessons.md`.
-- **10.6** `PROPOSAL.md`, a draft. Nobody was contacted, nothing was pushed.
+- **10.6** `PROPOSAL.md`, a draft. Nobody was contacted.
