@@ -272,11 +272,14 @@ static int erased(void)
 			strand_join(&strand, &mix.levels[2 * i + 1]);
 		}
 		/* (and what comes over them: nothing keeps it out) */
-		uint32_t *const over = packet_add(&strand, 3u);
+		uint32_t *const over = packet_add(&strand, 5u);
 
-		over[0] = 0x60FF0000u;
-		over[1] = XY(96, 126);
-		over[2] = XY(60, 4);
+		gpu_vram[511][RENDER_WIDTH + 1] = 0x7C00;    /* (its palette) */
+		over[0] = GP0_PAGE | PAGE_KEEP | PAGE_AT(PAGE_X, PAGE_LINE);
+		over[1] = GP0_RECT;
+		over[2] = XY(96, 126);
+		over[3] = (511u << 6 | RENDER_WIDTH / 16u) << 16;
+		over[4] = XY(60, 4);
 		picture_draw();
 		for (int x = 96; x < 156; x++)
 			if ((gpu_vram[127][x] & 0x7FFF) != 0x7C00 && !bad++)
