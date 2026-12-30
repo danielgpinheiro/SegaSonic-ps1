@@ -13,7 +13,7 @@ Checked on macOS (Apple silicon). Linux should work and was not tried; on Window
 |---|---|---|
 | CMake 3.20 or later, a C and C++ compiler, `make` | the game on the computer, which makes and checks the data | `brew install cmake`, Xcode's tools |
 | Python 3.10 or later with numpy | the converters | `python3 -m pip install numpy` |
-| `mipsel-none-elf-gcc` (16.x was used) | the PS1's program | `brew install pcsx-redux/mips/mipsel-none-elf-gcc`; Linux: nugget's [guide](https://github.com/pcsx-redux/nugget/blob/main/psyqo/GETTING_STARTED.md) |
+| `mipsel-none-elf-gcc` (16.x was used) | the PS1's program | `brew tap pcsx-redux/mips`, then `brew install mipsel-none-elf-gcc`; Linux: nugget's [guide](https://github.com/pcsx-redux/nugget/blob/main/psyqo/GETTING_STARTED.md) |
 | liblz4 | packing the sprites | `brew install lz4` |
 | `mkpsxiso` 2.x (2.30 was used) | the disc's image | https://github.com/Lameguy64/mkpsxiso/releases; on the `PATH`, or `MKPSXISO=` its path |
 | git | upstream's submodules, and psyqo, fetched at the pinned commit (the first build needs the network) | Xcode's tools |

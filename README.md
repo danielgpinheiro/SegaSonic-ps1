@@ -351,7 +351,7 @@ You need your own copy of the arcade's ROM set, MAME's `sonic` (Japan, rev. C: t
 |---|---|
 | CMake 3.20 or newer, a C and C++ compiler, `make`, `git` | Xcode's command-line tools, `brew install cmake` |
 | Python 3.10 or newer with NumPy | `python3 -m pip install numpy` |
-| `mipsel-none-elf-gcc` | `brew install pcsx-redux/mips/mipsel-none-elf-gcc` |
+| `mipsel-none-elf-gcc` | `brew tap pcsx-redux/mips`, then `brew install mipsel-none-elf-gcc` |
 | liblz4 | `brew install lz4` |
 | [mkpsxiso](https://github.com/Lameguy64/mkpsxiso/releases) 2.x | on the `PATH`, or `MKPSXISO=` its path |
 
