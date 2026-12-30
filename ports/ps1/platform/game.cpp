@@ -88,6 +88,7 @@ void ps1::gameStart() {
 }
 
 void ps1::gameFrame() {
+    soundWatch();
     if (s_leaves) {
         s_leaves = false;
         fiberStart(playAgain);

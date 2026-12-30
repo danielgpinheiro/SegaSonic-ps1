@@ -10,6 +10,7 @@ build/ps1pack/disc/: a stage's files one after another, as they are read when it
                 steps), whose it is (0 Sonic, 1 Ray, 2 Mighty, 3 anybody's), 1 when no test met its frames, 2 spare. Then the
                 frames in the order of their addresses, 4 bytes each: address << 10 | flags << 8 | block, then 2 bytes each: the
                 place in the block / 4. A frame: packed bytes | 0x8000 raw, x, y, width / 2, height, 2 spare, its pixels
+  SOUND_13.BIN  the scenes' with every song
   SPR_13, SPR_14.BIN    the same for the demos in stages 08 and 09: a demo is always the same play, so exactly its frames
   SPR_ALL.BIN   every frame of the game, the way out for one a set has not: a sector with "SSPA", the frames, the sectors of the
                 index, where the first frame is, and address << 8 | flags of each index sector's first; the index, 256 frames a
@@ -320,6 +321,12 @@ def main():
         lines.append(f"demo {stage:02X}: {len(sets[number])} sprites, {size:.0f} KB")
         if size > SPRITE_ROOM:
             over.append(f"the demo in stage {stage:02X}: {size:.0f} KB of sprites")
+    songs = (OUT / "sound_13.bin").read_bytes()    # (instead of the scenes' own: OPTIONS > SOUND TEST)
+    put("SOUND_13.BIN", songs)
+    own_sounds, music = struct.unpack_from("<2I", songs, 4)
+    ram, spu = (of_stage[SETS - 1] + music) / 1024, (own_sounds + disc[0][1]) / 1024
+    lines.append(f"the scenes with every song: {music / 1024:.0f} KB of songs, {ram:.0f} of RAM, {spu:.0f} of sound")
+    over += [f"every song: {what} {value:.0f} KB of {room}" for what, value, room in (("RAM", ram, STAGE_ROOM), ("sound", spu, SOUND_ROOM)) if value > room]
     put("SPR_ALL.BIN", all_file(frames, data))
     total = sum(-(-size // SECTOR) * SECTOR for _, size in disc) / 1024
     if total > DISC_ROOM:

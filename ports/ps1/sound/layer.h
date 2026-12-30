@@ -26,6 +26,10 @@ void sound_songs(const uint32_t *songs);
 /* every sound of the set's own silent, and the players of its songs stopped: before another set's data go over them */
 void sound_set_leaves(uint32_t common_end);
 
+/* whether a song that the set lacks was asked for; once another set is there, such a song from its start (the timer held) */
+bool sound_song_lacks(void);
+void sound_songs_start(void);
+
 /* One batch; the synthesizer's note that waits longest; whether one does */
 void sound_batch(void);
 void sound_strike(void);

@@ -853,6 +853,7 @@ void sound_tick_taken(void)
 
 /* (a text of a byte, a long wait, the end: a playlist that goes round must not find it over at once) */
 static const uint8_t no_song[7] = { 0xFF, 0x01, 1, 0, 0x7F, 0xFF, 0x2F };
+static uint8_t no_songs[SOUND_SONGS][sizeof no_song];    /* (one each: it is known which one is waited for) */
 static const uint8_t *song_places[SOUND_SONGS];
 static const uint8_t *songs_from, *songs_to;
 /* the players in a song as its set left: they go on in the new set's, from the same place */
@@ -870,7 +871,7 @@ void sound_places(const uint16_t *given)
 void sound_songs(const uint32_t *given)
 {
 	for (uint32_t song = 0; song < SOUND_SONGS; song++)
-		song_places[song] = sound_ps1_songs[song] ? sound_ps1_songs[song] : given && given[song] ? (const uint8_t *)(given + given[song]) : no_song;
+		song_places[song] = sound_ps1_songs[song] ? sound_ps1_songs[song] : given && given[song] ? (const uint8_t *)(given + given[song]) : (const uint8_t *)memcpy(no_songs[song], no_song, sizeof no_song);
 	songs = song_places;
 	songs_from = (const uint8_t *)given;
 	songs_to = songs_from + (given ? given[SOUND_SONGS] : 0u);
@@ -889,6 +890,36 @@ void sound_songs(const uint32_t *given)
 		else if (!player->flags)
 			sound_counts.songs_cut++;
 		left[number].song = 0;
+	}
+}
+
+static bool lacks(uint32_t song, const uint8_t *position)
+{
+	return position >= no_songs[song] && position < no_songs[song] + sizeof no_song;
+}
+
+bool sound_song_lacks(void)
+{
+	for (uint32_t number = 0; number < SEQUENCE_PLAYERS; number++)
+		for (uint32_t song = 0; song < SOUND_SONGS; song++)
+			if ((sound->sequence_players[number].flags & 0x80u) && lacks(song, sound->sequence_players[number].position))
+				return true;
+	return false;
+}
+
+void sound_songs_start(void)
+{
+	for (uint32_t number = 0; number < SEQUENCE_PLAYERS; number++)
+	{
+		struct sequence_player *const player = &sound->sequence_players[number];
+
+		for (uint32_t song = 0; song < SOUND_SONGS; song++)
+			if (lacks(song, player->position) && song_places[song] != no_songs[song])
+			{
+				player->position = song_places[song];
+				player->delta_time = 1;
+				break;
+			}
 	}
 }
 

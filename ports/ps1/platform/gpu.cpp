@@ -36,6 +36,7 @@ constexpr uint32_t kIndexSectors = 12;       /* the most a set's index takes */
 constexpr uint32_t kReadBlocks = 4;          /* in one read while the game goes on */
 
 bool s_loaded;               /* some set is */
+bool s_allSongs;             /* the scenes' set has every song */
 uint32_t s_picture;          /* the one the next list is for: the one that is shown now */
 bool s_pending;              /* a list is made and not sent */
 uint32_t s_sprites;          /* the file of the set's sprites */
@@ -138,15 +139,24 @@ bool lostNext() {
     return true;
 }
 
+/* (the scenes' own sounds are few, to be read soon between two stages; OPTIONS > SOUND TEST may ask for any song, and the title then
+   plays it: the scenes are loaded again with all of them, the picture standing meanwhile) */
 void setLoad() {
-    if (!render_set_changes(!s_loaded)) return;
+    const bool changes = render_set_changes(!s_loaded);
+    if (changes) {
+        s_allSongs = false;
+    } else if (render_set() == RENDER_SCENES && !s_allSongs && ps1::soundLacks()) {
+        s_allSongs = true;
+    } else {
+        return;
+    }
     const uint32_t wanted = render_set();
     s_loaded = true;
     s_pending = false;
     blocksFinish();
     blocksFinish();    /* (the first may have started another) */
     s_lostPlace = 0;
-    blackPictures();
+    if (changes) blackPictures();
 
     const uint32_t tiles = sectors(ps1::cdFileSize(DISC_TILES(wanted)));
     ps1::cdRead(DISC_TILES(wanted), 0, tiles, __arena_start);
@@ -155,7 +165,7 @@ void setLoad() {
     /* the songs, the lists and the room to unpack in; the packed sprites get the rest, whole or as blocks (store.h) */
     uint32_t words, unpack;
     render_memory_needs(wanted, &words, &unpack);
-    uint8_t *const end = __arena_end - ps1::soundSet(wanted, __arena_start, __arena_end);
+    uint8_t *const end = __arena_end - ps1::soundSet(s_allSongs ? DISC_SOUND_ALL : DISC_SOUND(wanted), __arena_start, __arena_end);
     uint8_t *const lists = end - words * 8;
     render_memory(reinterpret_cast<uint32_t *>(lists), words, lists - unpack, unpack);
     const uint32_t room = static_cast<uint32_t>(lists - unpack - __arena_start);
@@ -215,7 +225,7 @@ void shownNot() {
     static bool some;
     if (!render_set_changes(!some)) return;
     some = true;
-    ps1::soundSet(render_set(), __arena_start, __arena_end);
+    ps1::soundSet(DISC_SOUND(render_set()), __arena_start, __arena_end);
 }
 
 }  // namespace

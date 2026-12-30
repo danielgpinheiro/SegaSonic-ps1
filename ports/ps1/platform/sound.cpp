@@ -47,6 +47,7 @@ uint32_t s_commonEnd;                               /* in the chip's memory; 0: 
 bool s_timed;
 uint16_t s_pitches[24];                             /* the voices' own, while the game is paused */
 uint16_t s_batch, s_strike;                         /* when the next ones are due */
+bool s_paused;
 
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
 
@@ -128,6 +129,9 @@ uint16_t now() {
     return b;
 }
 
+/* (never the count's last or its first: PCSX-Redux gives no interrupt at 0xFFFF, and there is no need to know what a console does) */
+void target(uint16_t when) { COUNTERS[2].target = static_cast<uint16_t>(when + 1) < 2 ? 1 : when; }
+
 bool due(uint16_t when, uint16_t at) { return static_cast<int16_t>(when - at) <= 0; }
 
 void work() {
@@ -143,7 +147,7 @@ void work() {
             s_strike = static_cast<uint16_t>(s_strike + SOUND_STRIKE_COUNTS);
         } else {
             const uint16_t next = sound_strike_waits() && static_cast<int16_t>(s_strike - s_batch) < 0 ? s_strike : s_batch;
-            COUNTERS[2].target = next;
+            target(next);
             if (static_cast<int16_t>(next - now()) > 8) break;    /* (or it may be past before it is looked at) */
             while (!due(next, now())) {
             }
@@ -172,7 +176,7 @@ void hold() {
 void goOn() {
     if (!s_timed) return;
     s_batch = static_cast<uint16_t>(now() + SOUND_BATCH_COUNTS);
-    COUNTERS[2].target = s_batch;
+    target(s_batch);
     psyqo::Hardware::CPU::IReg.access() = ~kTimer;
     psyqo::Hardware::CPU::IMask.access() = psyqo::Hardware::CPU::IMask.access() | kTimer;
 }
@@ -211,6 +215,7 @@ void ps1::soundStart(uint8_t *room, bool timed) {
 void ps1::soundPause() {
     if (!s_commonEnd) return;
     hold();
+    s_paused = true;
     SPU_VOL_MAIN_LEFT = 0;
     SPU_VOL_MAIN_RIGHT = 0;
     for (uint32_t voice = 0; voice < 24; voice++) {
@@ -224,14 +229,27 @@ void ps1::soundGoOn(bool fresh) {
     for (uint32_t voice = 0; voice < 24; voice++) SPU_VOICES[voice].sampleRate = fresh ? 0 : s_pitches[voice];
     SPU_VOL_MAIN_LEFT = kVolume;
     SPU_VOL_MAIN_RIGHT = kVolume;
+    s_paused = false;
     goOn();
 }
 
-uint32_t ps1::soundSet(uint32_t set, uint8_t *room, uint8_t *end) {
-    const uint32_t bytes = cdFileSize(DISC_SOUND(set));
+/* (a field has four batches: none since the last one, and an interrupt was lost) */
+void ps1::soundWatch() {
+    static uint32_t before;
+    if (s_timed && !s_paused && sound_counts.batches == before) {
+        g_soundTime.lost = g_soundTime.lost + 1;
+        goOn();
+    }
+    before = sound_counts.batches;
+}
+
+bool ps1::soundLacks() { return s_commonEnd && sound_song_lacks(); }
+
+uint32_t ps1::soundSet(uint32_t file, uint8_t *room, uint8_t *end) {
+    const uint32_t bytes = cdFileSize(file);
     if (!s_commonEnd || !bytes) return 0;
     /* (the music goes on while it is read) */
-    cdRead(DISC_SOUND(set), 0, sectors(bytes), room);
+    cdRead(file, 0, sectors(bytes), room);
     const uint32_t *const head = reinterpret_cast<const uint32_t *>(room);
     const uint32_t own = head[1], songs = head[2], taken = (songs + 15) & ~15u;
     psyqo::Kernel::assert(head[0] == 0x324E5353u && s_commonEnd + own <= 512 * 1024, "the set's sounds");
@@ -242,6 +260,7 @@ uint32_t ps1::soundSet(uint32_t set, uint8_t *room, uint8_t *end) {
     chipWrite(s_commonEnd, room + 2048 + sectors(songs) * 2048, own);
     sound_places(reinterpret_cast<const uint16_t *>(s_places));
     sound_songs(songs ? reinterpret_cast<const uint32_t *>(end - taken) : nullptr);
+    if (file == DISC_SOUND_ALL) sound_songs_start();
     goOn();
     return taken;
 }

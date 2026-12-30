@@ -3,12 +3,12 @@
 sound memory, and the sound program's own tables and songs linked with the game (nothing is worked out on the console).
 
 What a stage needs: all that the sounds asked for there play (tools/ps1/pack/sound_requests.c plays each alone), by the
-census of the tests (tools/ps1/census/sound.py), and those of the sounds heard in many stages, whether a test met them there
+census of the tests (tools/ps1/census/sound.py) and random play (asked.txt), and those of the sounds heard in many stages, whether a test met them there
 or not. A set over the room loses the least first: the samples with least above half of a lower rate are kept at it, in
 every stage alike.
 
 build/ps1pack/sound_common.bin: the ADPCM every stage has, to go at SPU address START; sound_NN.bin (12: the scenes outside
-a stage): a sector with "SSN2", bytes of ADPCM, bytes of songs, 0, then a halfword for each of the 175 samples and of the zones
+a stage; 13: the same with every song): a sector with "SSN2", bytes of ADPCM, bytes of songs, 0, then a halfword for each of the 175 samples and of the zones
 (its SPU address / 8, 0: not in the set); the stage's songs, in whole sectors: where each of the 18 is, in words (0: not
 there), the bytes in all, then their events; then the ADPCM, to go after the common one. sound_ps1.c, sound_ps1.h: the
 program's tables, the samples' pages and rates, the patches, the envelopes' steps. songs.txt: the songs of each stage."""
@@ -46,6 +46,7 @@ HEARD_TOP = 16000
 SPLIT = 1e-3                   # ... or more, with one period for all its notes, before it is kept twice (-30 dB)
 RATES = (7 / 8, 3 / 4, 5 / 8, 1 / 2)
 SONGS = 18
+PLAYLISTS = 10                 # group 1's numbers: OPTIONS > SOUND TEST and the title play any of them
 LOUDER = 1.0                   # than the PC's sound: the PS1's voices have the room (tools/ps1/sound/compare.py)
 BATCH = 84 * 816 / 16107950 * 8053975 / 144 / 3    # steps of the synthesizer's envelopes in a batch of the layer's (ports/ps1/sound/layer.h)
 
@@ -278,6 +279,10 @@ def heard(notes):
                         notes[numbers[0]] = min(low, numbers[1]), max(high, numbers[2])
                 else:
                     asked.setdefault(where, set()).add(numbers)
+    for line in (HERE / "asked.txt").read_text().splitlines():    # (what random play asks for: tools/ps1/test/wander.py)
+        if not line.startswith("#"):
+            where, *sound = (int(part, 16) for part in line.split())
+            asked.setdefault(where, set()).add(tuple(sound))
     return made[0], made[1], asked
 
 
@@ -289,8 +294,8 @@ def sets_of(listed, notes):
             where[sound].add(number)
     everywhere = {sound for sound, stages in where.items() if len(stages) >= MANY and sound[0] != 1}
     sets = []
-    for number in range(SETS):
-        sounds = asked.get(number, set()) | everywhere
+    for number in (*range(SETS), SETS - 1):
+        sounds = asked.get(number, set()) | everywhere | ({(1, song) for song in range(PLAYLISTS)} if len(sets) == SETS else set())
         sets.append((samples[number].union(*(listed[s][0] for s in sounds)), patches[number].union(*(listed[s][1] for s in sounds)),
                      set().union(*(listed[s][2] for s in sounds)) & set(range(0x12))))
     return sets
@@ -310,7 +315,7 @@ def ratios_for(sets, samples, patch_bytes):
         noise = dict(zip(ways, pool.map(lambda way: noise_at(samples[way[0]], way[1]), ways)))
     while True:
         sizes = [sum(size_of(samples[s], ratios[s]) for s in needs) + sum(patch_bytes[p] for p in patches) for needs, patches, _ in sets]
-        worst = max(range(SETS), key=lambda n: sizes[n])
+        worst = max(range(len(sets)), key=lambda n: sizes[n])
         if sizes[worst] <= ROOM:
             return ratios, {n: (noise[n, ratios[n]], noise[n, 1.0]) for n in used if ratios[n] != 1}, sizes
         choices = []

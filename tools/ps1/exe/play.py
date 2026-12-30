@@ -76,7 +76,10 @@ listener = PCSX.Events.createEventListener('GPU::Vsync', function()
     file:close()
   end
   if field == %d then
-    local file = io.open('ram.bin', 'wb')
+    local file = io.open('io.bin', 'wb')
+    file:write(ffi.string(ffi.cast('uint8_t*', PCSX.getScratchPtr()), 0x2000))
+    file:close()
+    file = io.open('ram.bin', 'wb')
     file:write(ffi.string(ram, 0x200000))
     file:close()
     seen:close()
