@@ -6,6 +6,9 @@
 PS1, on the data as the PS1 has it, in our CPU simulator: the hashes must be the references', and a read of a stage's data that would
 not be in memory stops it. `make ps1-data` makes the data and checks it against the originals (`docs/ps1/ASSETS.md`).
 
+`make test-ps1` and `make test-duck` play the scripts on the real program in PCSX-Redux and DuckStation (`docs/ps1/PROGRAM.md`).
+DuckStation is shared with other sessions: the runner waits until none runs.
+
 | Check | What it compares | Reference |
 |---|---|---|
 | `tools/check_scenarios.py` | the arcade version, 98 scripts, 1.5 million frames: state, picture, sound | `tests/reference.txt`, upstream's |

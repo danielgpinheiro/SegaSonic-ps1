@@ -6,7 +6,9 @@
 45. A jump one unit faster is caught in 4 of 4 scripts.
 
 **Phase 2 done 2026-12-29: Gate 2 passed** (`docs/ps1/ASSETS.md`: formats, checks, sizes by stage). `make ps1-data` makes the data.
-Next: phase 3, boot and logic on the PS1, branch `phase-3`.
+
+**Phase 3 done 2026-12-30: Gate 3 passed** (`docs/ps1/PROGRAM.md`). `make test-ps1`, `make test-duck`.
+Next: phase 4, the renderer, branch `phase-4`.
 
 - Mode (user, 2026-12-29): fully autonomous through the phases; ask only what cannot be decided here. Rule 8 of `PLAN.md`
   still holds: no pushes unless asked.
@@ -14,7 +16,7 @@ Next: phase 3, boot and logic on the PS1, branch `phase-3`.
 - Baseline: `python3 tools/check_scenarios.py`, 98 of 98, about 5 minutes with 8 jobs. Run it in the background.
 - The logic's CPU time, estimated by our R3000A simulator (`tools/ps1/sim/mipsim.c`): medians 31,000 to 95,000 cycles a frame,
   95 % 72,000 to 113,000, of a budget of 225,000 (40 % of 564,480); 8 to 34 frames a script are over a whole frame (scene loads,
-  15.2 million at most). To be confirmed on an emulator and a console.
+  15.2 million at most). On the emulators the medians are 11 to 44 lines of a field's 263; a console was not tried.
 
 Decisions made here:
 
