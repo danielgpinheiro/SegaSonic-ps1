@@ -20,7 +20,7 @@ signed byte, and goes by the square of them: a player is at top speed on the gro
   swapped, and the menus' ACCEPT is never left without one. The pictures are Kenney's Input Prompts Pixel (CC0), upstream's own; the
   build makes rows of one colour of them (`tools/ps1/pack/prompts.py`).
 - Players 2 and 3: port 2, or a multitap in port 1 (A, B, C).
-- Not kept when the console is turned off yet: the memory card is phase 9.
+- Kept on the memory card (`docs/ps1/CARD.md`).
 
 What only a person can say: whether the numbers feel right. They are `BALL_START` and `BALL_RISE` in `ball.h`, and the ones in OPTIONS.
 

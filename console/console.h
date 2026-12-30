@@ -203,6 +203,14 @@ uint64_t console_lan_state_hash(void);
 void console_lan_test(int beacon_port, int loss);
 void console_lan_describe(char *text, size_t size);
 
+#ifdef SEGASONIC_PS1
+/* MULTIPLAYER, EXIT and OPTIONS > VIDEO are left out: the PS1's program sets it, but not where a script is played as on the PC */
+extern bool console_ps1_lines;
+
+/* The title, the ranking or OPTIONS is on screen: the memory card is written then */
+bool console_out_of_game(void);
+#endif
+
 #define CONSOLE_PAUSE_ITEMS     2
 #define CONSOLE_PAUSE_CONTINUE  0
 #define CONSOLE_PAUSE_EXIT      1

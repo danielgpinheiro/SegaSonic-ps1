@@ -8,12 +8,13 @@
 #   make ps1         the PS1's program (build/ps1); make test-ps1 plays the 45 scripts on it in PCSX-Redux (about 12 minutes)
 #   make test-disc   the same at the console's pace: no sprite may come late from the disc with one player (about 15 minutes)
 #   make test-duck   a dozen scripts in DuckStation with the console's BIOS, when no other DuckStation runs
+#   make test-card  the memory card: made, read again, refused, full, damaged, pulled out (about 3 minutes)
 #   make prove       a one-unit speed change is caught
 PYTHON ?= python3
 HOST := build/cmake
 PROGRAMS := sonic_game_headless segasonic_home_headless segasonic_ps1_headless
 
-.PHONY: host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-duck prove
+.PHONY: host test-home test-arcade test-host test-logic test-render test-pads ps1-data ps1 test-ps1 test-disc test-duck test-card prove
 
 host:
 	@test -f $(HOST)/CMakeCache.txt || cmake -S . -B $(HOST) -DCMAKE_BUILD_TYPE=Release
@@ -58,6 +59,9 @@ test-disc:
 
 test-duck:
 	$(PYTHON) tools/ps1/exe/run.py --on duckstation ice_1p ice_3p attract menus opening_2p desert_3p trap_2p volcano_1p stage_04 stage_06 stage_08 stage_0A stage_0C stage_10 stage_11
+
+test-card:
+	$(PYTHON) tools/ps1/test/card_test.py
 
 prove: host
 	$(PYTHON) tools/ps1/test/prove_harness.py

@@ -3,6 +3,7 @@
  *
  *    license:BSD-3-Clause
  */
+#include "card.hh"
 #include "cd.hh"
 #include "fiber.hh"
 #include "gpu.hh"
@@ -34,11 +35,13 @@ bool s_leaves;              /* the pause's EXIT was picked: the game starts agai
 void frameDone() {
     ps1::testFrame();
     if ((ps1::padsWantPause() || ps1::testWantsPause()) && ps1::pauseRun()) s_leaves = true;
+    ps1::cardFrame();
     ps1::fiberYield();
 }
 
 void play() {
     game_power_on();
+    ps1::cardLoad();
     game_run();
 }
 
@@ -83,12 +86,14 @@ void function_not_here(void) { ps1::stop(0xF0F0F0F0u, s_loaded); }
 void ps1::gameStart() {
     game_hooks.controls_update = testOpen() ? testControls : padsFrame;
     game_hooks.frame_done = frameDone;
+    console_ps1_lines = !testOpen();
     gpuStart();
     fiberStart(play);
 }
 
 void ps1::gameFrame() {
     soundWatch();
+    if (!testOpen()) soundVolume(console_window_settings.volume);
     if (s_leaves) {
         s_leaves = false;
         fiberStart(playAgain);

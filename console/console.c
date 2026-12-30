@@ -70,6 +70,22 @@ static const char *const menu_items[] = { "START GAME", "TIME ATTACK", "MULTIPLA
 #define MENU_ITEMS  5
 #endif
 
+#ifdef SEGASONIC_PS1
+bool console_ps1_lines;    /* (docs/ps1/UPSTREAM_CHANGES.md) */
+
+bool console_out_of_game(void)
+{
+	return game->system_mode == MODE_OPTIONS || game->system_mode == MODE_RANKING || game->system_mode == MODE_TITLE;
+}
+
+static bool menu_has(int item)
+{
+	return !console_ps1_lines || (item != MENU_MULTIPLAYER && item != MENU_EXIT);
+}
+#else
+#define menu_has(item) true
+#endif
+
 static uint32_t title_frames;     /* frames the title has shown its logo (PRESS START blinks by them) */
 static bool sega_logo_shown;      /* the SEGA logo has been shown (once, at power-on) */
 static bool title_music_started;  /* this title's music has been asked for */
@@ -374,12 +390,15 @@ void blink_start_prompt(struct credit_block *credit_block, const uint8_t *const 
 
 static void draw_menu(void)
 {
+	uint32_t row = MENU_ROW;
 	int item;
 
 	for (item = 0; item < MENU_ITEMS; item++)
 	{
-		erase_line(MENU_ROW + (uint32_t)item);
-		write_centered(MENU_ROW + (uint32_t)item, menu_items[item], item == menu_choice ? MENU_CHOSEN : MENU_TEXT);
+		if (!menu_has(item))
+			continue;
+		erase_line(row);
+		write_centered(row++, menu_items[item], item == menu_choice ? MENU_CHOSEN : MENU_TEXT);
 	}
 }
 
@@ -488,7 +507,9 @@ static void run_menu(void)
 
 	menu_opening = false;
 	step = cursor_step(&menu_travel, &menu_wait, game->trackballs[0].y, ACTION_UP, ACTION_DOWN);
-	menu_choice = (menu_choice + step + MENU_ITEMS) % MENU_ITEMS;
+	do
+		menu_choice = (menu_choice + step + MENU_ITEMS) % MENU_ITEMS;
+	while (!menu_has(menu_choice));
 	draw_menu();
 	if (opening || !picked())
 		return;    /* (the press that opened the menu picks nothing) */
@@ -572,6 +593,13 @@ static const int video_options[] = { OPTION_WINDOW, OPTION_FULL_SCREEN, OPTION_P
 
 #define MAIN_OPTIONS  ((int)(sizeof(main_options) / sizeof(main_options[0])))
 #define VIDEO_OPTIONS ((int)(sizeof(video_options) / sizeof(video_options[0])))
+
+#ifdef SEGASONIC_PS1
+static const int ps1_options[] = {
+	OPTION_DIFFICULTY, OPTION_VITALITY, OPTION_CONTINUES, OPTION_CONTROLS, OPTION_TRACKBALL, OPTION_VOLUME,
+	OPTION_SOUND_TEST, OPTION_STAGE_SELECT, OPTION_BACK
+};
+#endif
 
 static bool video_open;    /* the VIDEO page is on screen, in OPTIONS' place */
 
@@ -686,6 +714,13 @@ static void option_value(int option, char *text)
 /* The page shown: its options, and how many */
 static const int *page_options(int *count)
 {
+#ifdef SEGASONIC_PS1
+	if (console_ps1_lines)
+	{
+		*count = (int)(sizeof(ps1_options) / sizeof(ps1_options[0]));
+		return ps1_options;
+	}
+#endif
 	*count = video_open ? VIDEO_OPTIONS : MAIN_OPTIONS;
 	return video_open ? video_options : main_options;
 }
@@ -1786,7 +1821,8 @@ static void open_trackball(void)
    title's song */
 static void close_trackball(void)
 {
-	int line;
+	int line, count = 0;
+	const int *options;
 
 	erase_trackball();
 	trackball_open = false;
@@ -1794,8 +1830,9 @@ static void close_trackball(void)
 	game->game_in_progress = 0u;
 	end_game_credits();
 	open_options();
-	for (line = 0; line < MAIN_OPTIONS; line++)
-		if (main_options[line] == OPTION_TRACKBALL)
+	options = page_options(&count);
+	for (line = 0; line < count; line++)
+		if (options[line] == OPTION_TRACKBALL)
 			option_choice = line;
 	queue_sound((uint8_t)console_window_settings.title_music);
 }

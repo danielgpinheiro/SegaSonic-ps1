@@ -25,4 +25,7 @@ extern volatile uint32_t g_frames;                            /* frames of the p
 void gameStart();         /* once the disc is open */
 void gameFrame();         /* the game's frame, from the frame loop */
 
+/* card.cpp */
+extern volatile uint32_t g_cardSaves;
+
 }  // namespace ps1

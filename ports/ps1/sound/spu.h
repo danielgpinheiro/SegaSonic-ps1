@@ -18,8 +18,20 @@
 #endif
 #define SPU_VOICE(voice, at) (*(volatile uint16_t *)(SPU_REGISTERS + (voice) * 16u + (at)))
 
+/* OPTIONS' VOLUME over 5 (the game's own), in 1/256; 0: not over. The chip's own volume can only be less (platform/sound.cpp) */
+extern uint32_t spu_louder;
+
 static inline void spu_volume(uint32_t voice, uint32_t left, uint32_t right)
 {
+	if (spu_louder)
+	{
+		left = left * spu_louder >> 8;
+		right = right * spu_louder >> 8;
+		if (left > SPU_LOUDEST)
+			left = SPU_LOUDEST;
+		if (right > SPU_LOUDEST)
+			right = SPU_LOUDEST;
+	}
 	SPU_VOICE(voice, 0u) = (uint16_t)left;
 	SPU_VOICE(voice, 2u) = (uint16_t)right;
 }

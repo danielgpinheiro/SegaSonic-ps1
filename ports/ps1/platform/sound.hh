@@ -20,6 +20,9 @@ uint32_t soundSet(uint32_t file, uint8_t *room, uint8_t *end);
 void soundPause();
 void soundGoOn(bool fresh);
 
+/* OPTIONS' VOLUME, 0 to 10: 5 is the game's own */
+void soundVolume(int volume);
+
 /* Whether a song was asked for that the set lacks; with the set DISC_SOUND_ALL, which has them all, soundSet starts it */
 bool soundLacks();
 

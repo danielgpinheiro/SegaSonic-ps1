@@ -41,7 +41,8 @@ Decisions made here:
 | The video's state is packed (`SEGASONIC_VIDEO_PACKED`) | 176 KB in place of 688; the hash of its contents is the same on all frames of the 45 scripts |
 | A stage's own C is in its block; what another stage may call stays resident (`tools/ps1/pack/overlays.py`) | 40 KB less resident; the simulator stops at an instruction read outside the block, and the lists of what each stage spawns are followed too, for what no script meets |
 | The cabinet's test mode is left out (`ports/ps1/game/no_test_mode.c`) | nothing opens it without the cabinet's switch |
-| OPTIONS keeps the lines a PS1 has no use for (WINDOW, PIXELS, WIDE...) until phase 9 | the scripts go through the menus as they are |
+| MULTIPLAYER (the LAN's), EXIT and OPTIONS > VIDEO are left out by a flag that the tests leave off (`console_ps1_lines`) | the PS1 has no use for them, and the scripts go through the menus as they are on the PC |
+| VOLUME over 5 raises each voice, up to the chip's most | the chip's own volume is already at its most at 5, the game's own level |
 
 Traps met:
 

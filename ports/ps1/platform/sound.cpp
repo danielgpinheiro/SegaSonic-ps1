@@ -24,6 +24,7 @@
 
 extern "C" {
 #include "../sound/layer.h"
+extern uint32_t spu_louder;    /* sound/spu.h */
 #include "game/port.h"
 #include "sound_ps1.h"
 
@@ -48,6 +49,7 @@ bool s_timed;
 uint16_t s_pitches[24];                             /* the voices' own, while the game is paused */
 uint16_t s_batch, s_strike;                         /* when the next ones are due */
 bool s_paused;
+uint16_t s_volume = kVolume;                        /* the chip's, but in the pause */
 
 uint32_t sectors(uint32_t bytes) { return (bytes + 2047) / 2048; }
 
@@ -114,8 +116,8 @@ void chipStart() {
     }
     SPU_KEY_ON_LOW = 0xFFFF;
     SPU_KEY_ON_HIGH = 0x00FF;
-    SPU_VOL_MAIN_LEFT = kVolume;
-    SPU_VOL_MAIN_RIGHT = kVolume;
+    SPU_VOL_MAIN_LEFT = s_volume;
+    SPU_VOL_MAIN_RIGHT = s_volume;
 }
 
 /* ---- the program's time ---- */
@@ -227,10 +229,21 @@ void ps1::soundPause() {
 void ps1::soundGoOn(bool fresh) {
     if (!s_commonEnd) return;
     for (uint32_t voice = 0; voice < 24; voice++) SPU_VOICES[voice].sampleRate = fresh ? 0 : s_pitches[voice];
-    SPU_VOL_MAIN_LEFT = kVolume;
-    SPU_VOL_MAIN_RIGHT = kVolume;
+    SPU_VOL_MAIN_LEFT = s_volume;
+    SPU_VOL_MAIN_RIGHT = s_volume;
     s_paused = false;
     goOn();
+}
+
+void ps1::soundVolume(int volume) {
+    static int before = 5;
+    if (volume == before) return;
+    before = volume;
+    s_volume = static_cast<uint16_t>(volume < 5 ? kVolume * volume / 5 : kVolume);
+    spu_louder = volume > 5 ? static_cast<uint32_t>(volume) * 256 / 5 : 0;
+    if (s_paused) return;
+    SPU_VOL_MAIN_LEFT = s_volume;
+    SPU_VOL_MAIN_RIGHT = s_volume;
 }
 
 /* (a field has four batches: none since the last one, and an interrupt was lost) */

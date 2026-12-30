@@ -17,13 +17,24 @@
 extern "C" {
 #include "../render/render.h"
 #include "console.h"
+#include "game/port.h"
+#include "video/layer.h"
+#include "video/native.h"
 }
 
 namespace {
 
 constexpr uint32_t kColumn = 15, kColumns = 10;    /* the text's columns the words are in */
 constexpr uint32_t kLeft = kColumn * 8, kWide = kColumns * 8;
-constexpr uint32_t kTop = 2 * 8, kMenu = CONSOLE_PAUSE_MENU_ROW * 8, kItems = CONSOLE_PAUSE_ITEMS;
+constexpr uint32_t kMenu = CONSOLE_PAUSE_MENU_ROW * 8, kItems = CONSOLE_PAUSE_ITEMS;
+
+/* what is asked instead of the pause's words */
+struct {
+    const char *const *lines;    /* null: the pause */
+    const char *const *answers;
+    int count, choice;
+} s_asks;
+constexpr uint32_t kFirst = 4, kAsked = 4;    /* the lines' rows, every other one, the last CONTINUE's row - 2 at the most */
 
 uint32_t top(uint32_t picture) { return picture ? RENDER_PICTURE_Y : 0; }
 
@@ -34,44 +45,72 @@ uint16_t grey(uint32_t pixel) {
 }
 
 /* a line of the words: what they changed as it is now, the rest grey */
-void mix(uint16_t *to, const uint16_t *plain, const uint16_t *words) {
-    for (uint32_t x = 0; x < kWide; x++) to[x] = (plain[x] ^ words[x]) & 0x7FFF ? words[x] & 0x7FFF : grey(plain[x]);
+void mix(uint16_t *to, const uint16_t *plain, const uint16_t *words, uint32_t wide) {
+    for (uint32_t x = 0; x < wide; x++) to[x] = (plain[x] ^ words[x]) & 0x7FFF ? words[x] & 0x7FFF : grey(plain[x]);
+}
+
+void write(uint32_t row, const char *text, uint16_t attribute) {
+    uint32_t column = 20 - (__builtin_strlen(text) + 1) / 2;
+    while (*text) video_text_word(video_text_cell(column++, row), static_cast<uint16_t>(attribute << 8 | static_cast<uint8_t>(*text++)));
+}
+
+void question(bool shown) {
+    static uint16_t kept[kAsked + kItems][40];
+    uint32_t at = 0;
+    const auto each = [&](uint32_t row, const char *text, uint16_t attribute) {
+        for (uint32_t column = 0; column < 40; column++) {
+            if (shown) kept[at][column] = video_tile_memory_word(VIDEO_TEXT_FIRST_WORD + row * 64 + column);
+            else video_text_word(video_text_cell(column, row), kept[at][column]);
+        }
+        if (shown) write(row, text, attribute);
+        at++;
+    };
+    for (int line = 0; line < s_asks.count; line++) each(kFirst + 2 * line, s_asks.lines[line], 0x00);
+    for (uint32_t item = 0; item < kItems; item++)
+        each(CONSOLE_PAUSE_MENU_ROW + 2 * item, s_asks.answers[item], static_cast<int>(item) == s_asks.choice ? 0x0A : 0x00);    /* yellow, white: console.c's MENU_CHOSEN, MENU_TEXT */
+}
+
+void words(bool shown) { s_asks.lines ? question(shown) : console_pause_text(shown); }
+
+/* a row of the text that has words */
+bool wordsIn(uint32_t row) {
+    if (row == CONSOLE_PAUSE_MENU_ROW || row == CONSOLE_PAUSE_MENU_ROW + 2) return true;
+    return s_asks.lines ? row >= kFirst && row < kFirst + 2 * s_asks.count && !(row & 1) : row == 2;
 }
 
 void drawWords(uint32_t picture) {
-    console_pause_text(true);
+    words(true);
     ps1::gpuDrawNow(picture);
-    console_pause_text(false);
+    words(false);
 }
 
 /* the hidden picture from the frame that is shown */
 void first(uint32_t hidden) {
-    alignas(4) uint16_t line[RENDER_WIDTH], words[kWide];
+    alignas(4) uint16_t line[RENDER_WIDTH], written[RENDER_WIDTH];
     const uint32_t from = top(hidden ^ 1), to = top(hidden);
     drawWords(hidden);
     for (uint32_t y = 0; y < RENDER_HEIGHT; y++) {
-        const bool some = y - kTop < 8 || (y - kMenu < 16 * kItems && !(y - kMenu & 8));
         ps1::gpuRead(line, 0, from + y, RENDER_WIDTH, 1);
-        if (some) {
-            ps1::gpuRead(words, kLeft, to + y, kWide, 1);
-            mix(words, line + kLeft, words);
+        if (wordsIn(y / 8)) {
+            ps1::gpuRead(written, 0, to + y, RENDER_WIDTH, 1);
+            mix(line, line, written, RENDER_WIDTH);
+        } else {
+            for (auto &pixel : line) pixel = grey(pixel);
         }
-        for (auto &pixel : line) pixel = grey(pixel);
-        if (some) __builtin_memcpy(line + kLeft, words, sizeof words);
         render_upload_now(line, 0, to + y, RENDER_WIDTH, 1);
     }
 }
 
 /* and from the pause's own with the other choice: what lies under its words is drawn again */
 void other(uint32_t hidden) {
-    alignas(4) uint16_t plain[kItems][8][kWide], words[8][kWide];
+    alignas(4) uint16_t plain[kItems][8][kWide], written[8][kWide];
     const uint32_t to = top(hidden);
     ps1::gpuDrawNow(hidden);
     for (uint32_t item = 0; item < kItems; item++) ps1::gpuRead(plain[item][0], kLeft, to + kMenu + 16 * item, kWide, 8);
     drawWords(hidden);
     for (uint32_t item = 0; item < kItems; item++) {
-        ps1::gpuRead(words[0], kLeft, to + kMenu + 16 * item, kWide, 8);
-        for (uint32_t y = 0; y < 8; y++) mix(plain[item][y], plain[item][y], words[y]);
+        ps1::gpuRead(written[0], kLeft, to + kMenu + 16 * item, kWide, 8);
+        for (uint32_t y = 0; y < 8; y++) mix(plain[item][y], plain[item][y], written[y], kWide);
     }
     ps1::gpuCopy(top(hidden ^ 1), to);
     for (uint32_t item = 0; item < kItems; item++) render_upload_now(plain[item][0], kLeft, to + kMenu + 16 * item, kWide, 8);
@@ -116,4 +155,31 @@ bool ps1::pauseRun() {
     }
     soundGoOn(false);
     return false;
+}
+
+int ps1::pauseAsk(const char *const *lines, int count, const char *const answers[2]) {
+    constexpr uint32_t accept = ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_START), up = ACTION_BIT(ACTION_UP), down = ACTION_BIT(ACTION_DOWN);
+    int picked = -1;
+
+    s_asks = {lines, answers, count, 0};
+    soundPause();
+    fiberYield();
+    fiberYield();
+    gpuWait();
+    first(gpuHidden());
+    show();
+    for (uint32_t held = accept; picked < 0 || (held & accept);) {
+        fiberYield();
+        const uint32_t pressed = padsPause(&held);
+        if (picked >= 0) continue;    /* (held on it would pick in the menu below) */
+        if (const int now = pressed & up ? 0 : pressed & down ? 1 : s_asks.choice; now != s_asks.choice) {
+            s_asks.choice = now;
+            other(gpuHidden());
+            show();
+        }
+        if (pressed & accept) picked = s_asks.choice;
+    }
+    s_asks.lines = nullptr;
+    soundGoOn(false);
+    return picked;
 }

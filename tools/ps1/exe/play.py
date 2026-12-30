@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Plays the release program in DuckStation (no window, no sound, the SCPH-101's BIOS), or with --on redux in PCSX-Redux (digital pad only), with a scripted controller, through ports/ps1/platform/pads.cpp,
-and says what the game did. Usage: play.py [--on redux] [--pad digital|analog|mouse] [--every N] [--frames N] [--keep] FRAME:BUTTON[:FRAMES[:VALUE]] ...
+and says what the game did. Usage: play.py [--on redux] [--pad digital|analog|mouse] [--every N] [--frames N] [--card FILE] FRAME:BUTTON[:FRAMES[:VALUE]] ...
   a frame is a field from the power on; the menu is there from about 1500 on
   BUTTON  digital: Up Down Left Right Cross Circle Square Start ...; analog also LLeft LRight LUp LDown with a VALUE from 0 to 1;
           mouse: Left Right (its buttons), Pointer (sideways) with a VALUE from 0 to 1, given again in each of the FRAMES
+  --card FILE  a memory card's image in slot 1, which the game may write to
+  --moved FIELD ... --  the card is pulled out, put in again... at these (PCSX-Redux)
   --every N  keeps a picture each N fields in build/ps1/run/play (the game's: they stay there)
 A line each second: the stage, the modes, how far it is, and player 1's vitality, place and speed."""
 import argparse
+import json
 import shutil
 import struct
 import subprocess
@@ -53,13 +56,14 @@ def offsets(folder):
 BITS = {name: bit for bit, name in enumerate("Select L3 R3 Start Up Right Down Left L2 R2 L1 R1 Triangle Circle Cross Square".split())}
 LUA = """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
-PCSX.settings.emulator.Mcd1Inserted = false
+PCSX.settings.emulator.Mcd1Inserted = %s
 PCSX.settings.emulator.Mcd2Inserted = false
 local ram = ffi.cast('uint8_t*', PCSX.getMemPtr())
 local events, places, next_one, field = {%s}, {%s}, 1, 0
 local seen = io.open('watch.bin', 'wb')
 listener = PCSX.Events.createEventListener('GPU::Vsync', function()
   field = field + 1
+  for _, at in ipairs({%s}) do if at == field then PCSX.settings.emulator.Mcd1Inserted = not PCSX.settings.emulator.Mcd1Inserted end end
   while events[next_one] and events[next_one][1] <= field do
     local pad = PCSX.SIO0.slots[1].pads[1]
     if events[next_one][3] then pad.setOverride(events[next_one][2]) else pad.clearOverride(events[next_one][2]) end
@@ -89,16 +93,20 @@ end)
 """
 
 
-def redux(folder, image, given, where, frames, every):
+def redux(folder, image, given, where, frames, every, card, moved):
     """[[(field, 4 bytes)] by address]"""
-    (folder / "pcsx.json").write_text('{"SPU": {"Mute": true}, "emulator": {"Mcd1Inserted": false, "Mcd2Inserted": false}}')
+    (folder / "pcsx.json").write_text(json.dumps({"SPU": {"Mute": True}, "emulator": {"Mcd1Inserted": bool(card), "Mcd2Inserted": False}}))
+    if card:
+        shutil.copyfile(card, folder / "memcard1.mcd")    # (the portable instance's own)
     events = [(int(at), BITS[button], value != "0") for at, _, button, value in (one.split(":") for one in given)]
-    (folder / "run.lua").write_text(LUA % (", ".join(f"{{{at}, {bit}, {str(down).lower()}}}" for at, bit, down in events),
-                                           ", ".join(str(address & 0x1FFFFF) for address in where), every, every or 1, frames))
+    (folder / "run.lua").write_text(LUA % (str(bool(card)).lower(), ", ".join(f"{{{at}, {bit}, {str(down).lower()}}}" for at, bit, down in events),
+                                           ", ".join(str(address & 0x1FFFFF) for address in where), ", ".join(map(str, moved)), every, every or 1, frames))
     with open(folder / "log.txt", "w") as log:
         code = run.watched([run.REDUX, "-cli", "-testmode", "-interpreter", "-portable", folder, "-bios", run.EMU / "pcsx-redux-16mb/openbios.bin", "-2mb", "-no-webserver",
                             "-iso", image.with_suffix(".cue"), "-run", "-stdout", "-dofile", folder / "run.lua"], cwd=folder, stdin=subprocess.DEVNULL, stdout=log,
                            stderr=subprocess.STDOUT)
+    if card:
+        shutil.copyfile(folder / "memcard1.mcd", card)
     raw, size = (folder / "watch.bin").read_bytes(), 4 + 4 * len(where)
     rows = [raw[at:at + size] for at in range(0, len(raw) - size + 1, size)]
     for path in folder.glob("frame_*.raw"):
@@ -119,6 +127,8 @@ def main():
     asked.add_argument("--every", type=int, default=0)
     asked.add_argument("--name", default="", help="of the run's folder, for several at once")
     asked.add_argument("--kind", default="release")
+    asked.add_argument("--card", type=Path)
+    asked.add_argument("--moved", type=int, nargs="*", default=[])
     asked.add_argument("events", nargs="*")
     asked = asked.parse_args()
     folder = make.OUT / asked.kind
@@ -128,6 +138,8 @@ def main():
     given = inputs(asked.events, asked.pad)
     frames = asked.frames or max([int(one.split(":")[0]) for one in given], default=1500) + 300
     settings = {"Pad1/Type": KINDS[asked.pad], "Pad1/ForceAnalogOnReset": "true", "Pad1/AnalogDeadzone": "0"}
+    if asked.card:
+        settings |= {"MemoryCards/Card1Type": "Shared", "MemoryCards/Card1Path": asked.card.resolve()}
     more = [part for one in given for part in ("-input", one)]
     if asked.every:
         more += ["-dumpinterval", str(asked.every)]
@@ -135,7 +147,7 @@ def main():
     state = struct.unpack_from("<I", (folder / "segasonic.exe").read_bytes(), at)[0]
     where = [state + offset for offset in offsets(mine)]
     if asked.on == "redux":
-        code, watched = redux(mine, folder / "segasonic.bin", given, where, frames, asked.every)
+        code, watched = redux(mine, folder / "segasonic.bin", given, where, frames, asked.every, asked.card and asked.card.resolve(), asked.moved)
     for address in where:
         more += ["-watch", f"{address & 0x1FFFFF:x}:4"]
     if asked.on == "duckstation":

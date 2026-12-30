@@ -17,6 +17,10 @@
 
 #include <string.h>
 
+#ifdef __mips__
+uint32_t spu_louder;
+#endif
+
 #ifndef PS1_SOUND_LOG
 #undef SOUND_EVENT_NAMED
 #undef SOUND_EVENT
