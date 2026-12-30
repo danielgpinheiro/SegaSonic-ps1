@@ -153,6 +153,10 @@ def scripts():
             for character in ("ray", "mighty"):
                 if not path.with_stem(f"{path.stem}-{character}").exists():
                     made[f"through_{path.stem}-{character}"] = with_character(events, character), frames + LATER
+    # TIME ATTACK: the level's controls again, from its own line of the menu to BEST TIMES and the title
+    for level, frames in ("ice", 6600), ("trap", 6000):
+        events = through(THROUGH / f"{level}_1p.txt")[0]
+        made[f"timed_{level}"] = (MENU + [(740, "action", "down", 1), (780, "action", "accept", 1)] + [event for event in events if event not in STAGE_SELECT and event[0] < frames], frames)
     made["death"] = (pick(["up"]) + join(2) + walk("death", 1600, 12000, 2, 0, False), 14000)
     return made
 
