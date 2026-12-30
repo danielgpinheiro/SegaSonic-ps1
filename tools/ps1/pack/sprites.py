@@ -121,9 +121,9 @@ def main():
         if same:
             chosen.append((plain, 0))
         else:
-            wanted = [way for way in (False, True) if (*key, way) in seen] or [False, True]
-            both += len(wanted) == 2
-            chosen += [(opaque if way else plain, OPAQUE if way else 0) for way in wanted]
+            # (both, whatever the tests saw: the disc has room, and the console must not draw the wrong one)
+            both += 1
+            chosen += [(plain, 0), (opaque, OPAQUE)]
     data, rows, whole = bytearray(), [], 0
     places = {}
     for (key, x, y, width, height, packed, is_packed), flags in chosen:

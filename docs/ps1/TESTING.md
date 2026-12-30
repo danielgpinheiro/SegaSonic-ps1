@@ -2,6 +2,10 @@
 
 `make test-host` runs everything the Mac can. `make test-home` is its short part (50 s): run it before each commit.
 
+`make test-logic` (about 1.5 minutes, after a `make test-home`, whose scripts and references it uses) runs the logic compiled for the
+PS1, on the data as the PS1 has it, in our CPU simulator: the hashes must be the references', and a read of a stage's data that would
+not be in memory stops it. `make ps1-data` makes the data and checks it against the originals (`docs/ps1/ASSETS.md`).
+
 | Check | What it compares | Reference |
 |---|---|---|
 | `tools/check_scenarios.py` | the arcade version, 98 scripts, 1.5 million frames: state, picture, sound | `tests/reference.txt`, upstream's |

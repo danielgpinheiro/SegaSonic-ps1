@@ -3,13 +3,18 @@
 **Phase 0 done 2026-12-29: Gate 0 passed on memory** (`docs/ps1/FEASIBILITY.md`). 
 
 **Phase 1 done 2026-12-29: Gate 1 passed** (`docs/ps1/TESTING.md`). `make test-host` passes: arcade 98 of 98, home version 45 of
-45. A jump one unit faster is caught in 4 of 4 scripts. Next: phase 2, the asset pipeline, branch `phase-2`.
+45. A jump one unit faster is caught in 4 of 4 scripts.
+
+**Phase 2 done 2026-12-29: Gate 2 passed** (`docs/ps1/ASSETS.md`: formats, checks, sizes by stage). `make ps1-data` makes the data.
+Next: phase 3, boot and logic on the PS1, branch `phase-3`.
 
 - Mode (user, 2026-12-29): fully autonomous through the phases; ask only what cannot be decided here. Rule 8 of `PLAN.md`
   still holds: no pushes unless asked.
 - ROM set: `rom/` (the zip and its 18 files; the build reads the loose files).
 - Baseline: `python3 tools/check_scenarios.py`, 98 of 98, about 5 minutes with 8 jobs. Run it in the background.
-- Open risk: the CPU time of the logic on the PS1 is not measured. Measure it as soon as phase 3 can boot a stage.
+- The logic's CPU time, estimated by our R3000A simulator (`tools/ps1/sim/mipsim.c`): medians 31,000 to 95,000 cycles a frame,
+  95 % 72,000 to 113,000, of a budget of 225,000 (40 % of 564,480); 8 to 34 frames a script are over a whole frame (scene loads,
+  15.2 million at most). To be confirmed on an emulator and a console.
 
 Decisions made here:
 
@@ -18,6 +23,9 @@ Decisions made here:
 | Repo `ports/SegaSonic-ps1`, cloned from the local PC clone; `upstream` cannot be pushed to | nobody is contacted without approval |
 | psyqo, base layer from Sonic Rush | newest, 60 Hz, tested on the retail BIOS |
 | Port documents in `docs/ps1/` | upstream owns `docs/` |
+| The program's data is linked at build time into blocks at one address | no loader, no relocation on the console; the simulator proves nothing outside the block is read |
+| The title's block goes at the end of the stages' room | a new game reads the floors of the stage played before it |
+| 8 samples kept at a lower rate | five stages were over the sound memory; the least noise added |
 | LZ4 for sprites, each frame alone | best size for its cost of the codecs tried |
 | The home version's reference is upstream's own console build | nothing is approved by hand |
 | The home reference is recorded without the LAN library | a script that opens MULTIPLAYER must not use the network, and the PS1 has none |
