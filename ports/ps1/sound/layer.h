@@ -38,6 +38,7 @@ extern struct sound_counts
 {
 	uint32_t batches, notes, missing;    /* missing: notes whose sound is not in the set */
 	uint32_t songs_missing, songs_cut;
+	uint32_t tails;                      /* notes missing in the second after a set changed: an effect of the set before ends without them */
 	uint32_t strikes_most;
 	uint32_t set_batch;                  /* when the last set left */
 	uint32_t missing_after, missing_what;    /* the last one missing: batches after that; a sample's place or 0x10000 | patch << 8 | pitch / 256 */

@@ -95,4 +95,27 @@ uint32_t palette_for(uint32_t slot, uint32_t number);
 void quad_add(struct strand *strand, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t page, uint32_t palette,
 	uint32_t blend);
 
+/* the same, without the call for the many that end inside their page */
+static inline void quad_put(struct strand *strand, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t page, uint32_t palette,
+	uint32_t blend)
+{
+	uint32_t *to;
+
+	if ((uint32_t)(u0 | v0 | u1 | v1) > 255u || x0 >= x1 || y0 >= y1 || !packet_room(10u))
+	{
+		quad_add(strand, x0, y0, x1, y1, u0, v0, u1, v1, page, palette, blend);
+		return;
+	}
+	to = packet_add(strand, 9u);
+	to[0] = GP0_QUAD | blend;
+	to[1] = XY(x0, y0);
+	to[2] = (uint32_t)u0 | (uint32_t)v0 << 8 | palette << 16;
+	to[3] = XY(x1, y0);
+	to[4] = (uint32_t)u1 | (uint32_t)v0 << 8 | page << 16;
+	to[5] = XY(x0, y1);
+	to[6] = (uint32_t)u0 | (uint32_t)v1 << 8;
+	to[7] = XY(x1, y1);
+	to[8] = (uint32_t)u1 | (uint32_t)v1 << 8;
+}
+
 #endif

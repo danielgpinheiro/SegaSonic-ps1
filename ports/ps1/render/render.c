@@ -1851,7 +1851,9 @@ static int side_texel(int pixel, uint32_t screen, uint32_t source, int *off)
 
 static void side_find(uint32_t at, uint32_t size, uint32_t screen, uint32_t source, int u, bool mirror, struct side *side)
 {
-	int best, off, room;
+	/* (a pixel further is 'texels' and 'rest' / (2 * screen) texels further: a division is what costs here) */
+	const int whole = 2 * (int)screen, texels = (int)(source / screen), rest = 2 * (int)(source % screen);
+	int best, off, room, texel;
 
 	side->first = scaled(at, screen, source);
 	side->end = scaled(at + size, screen, source);
@@ -1859,29 +1861,41 @@ static void side_find(uint32_t at, uint32_t size, uint32_t screen, uint32_t sour
 	side->from = side->first;
 	side->u_from = 0;
 	best = 1 << 30;
+	texel = u - (int)at + side_texel(side->first - mirror, screen, source, &off);
 	for (int more = 0; more <= SIDE_MORE && best > (int)screen / 16; more++)
 	{
-		const int texel = u - (int)at + side_texel(side->first - more - mirror, screen, source, &off);
-
 		if (off < best && texel >= 0)
 		{
 			best = off;
 			side->from = side->first - more;
 			side->u_from = texel;
 		}
+		texel -= texels;
+		off += rest;
+		if (off >= whole)
+		{
+			off -= whole;
+			texel--;
+		}
 	}
 	/* (the last pixel must not get to the texel after the part's: that is another sprite's) */
 	room = 2 * ((int)((at + size) * screen) - (side->end - 1) * (int)source);
 	best = 1 << 30;
+	texel = u - (int)at + side_texel(side->end - mirror, screen, source, &off);
 	for (int more = 0; more <= SIDE_MORE && (best > (int)screen / 16 || best >= room); more++)
 	{
-		const int texel = u - (int)at + side_texel(side->end + more - mirror, screen, source, &off);
-
 		if (off < best && (texel <= 255 || more == 0))
 		{
 			best = off;
 			side->to = side->end + more;
 			side->u_to = texel;
+		}
+		texel += texels;
+		off -= rest;
+		if (off < 0)
+		{
+			off += whole;
+			texel++;
 		}
 	}
 	if (best >= room)
@@ -2062,7 +2076,7 @@ static void draw_sprite(const struct sprite_list *list, const struct sprite *spr
 					const int wide = part->w + 1, tall = part->h + 1, pu = u + part->x, pv = v + part->y;
 					const int px = mirror ? x0 + (int)w - part->x - wide : x0 + part->x, py = over ? y0 + (int)h - part->y - tall : y0 + part->y;
 
-					quad_add(strand, px, py, px + wide, py + tall, mirror ? pu + wide - 1 : pu, over ? pv + tall - 1 : pv, mirror ? pu - 1 : pu + wide,
+					quad_put(strand, px, py, px + wide, py + tall, mirror ? pu + wide - 1 : pu, over ? pv + tall - 1 : pv, mirror ? pu - 1 : pu + wide,
 						over ? pv - 1 : pv + tall, piece->page | adds, palette, blend);
 				}
 				continue;

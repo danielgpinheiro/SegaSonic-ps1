@@ -28,6 +28,7 @@ extern "C" struct ps1_test_run {
     uint32_t sound_events;                         /* what the sound program asked for, in the game's own time */
     uint32_t sound_missing, sound_spent, sound_longest;    /* notes without a sound; of the CPU's clock / 8, the timer's interrupts */
     uint32_t sound_hashes[1024];                   /* after 128 events, 256... */
+    uint32_t sound_tails;                          /* notes of effects of the set before, which the new one lacks */
 } ps1_test;
 
 namespace ps1 {

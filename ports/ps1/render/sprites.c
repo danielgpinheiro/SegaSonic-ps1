@@ -28,6 +28,7 @@ void *fast_stack_left;
 static struct sprite_frame frames[FRAMES];
 static uint16_t chain[CHAINS], newest, oldest, free_frame;
 static uint16_t cells[PAGES][16];    /* by page and row: the cells that are free, a bit a column */
+static struct { uint8_t w, h; } full[PAGES];    /* a piece of this size had no room in the page, and nothing was freed there since; w 0: none */
 static uint16_t taken[PAGES][16];    /* and those that are not the sprites' */
 static uint32_t now, unpacked;
 static uint32_t last_index[STORE_CHARACTERS], last_key[STORE_CHARACTERS];    /* a character's frame drawn last */
@@ -46,6 +47,9 @@ static uint32_t chain_of(uint32_t key)
 static void cells_mark(uint32_t page, uint32_t column, uint32_t row, uint32_t w, uint32_t h, bool give_back)
 {
 	const uint16_t bits = (uint16_t)(((1u << w) - 1u) << column);
+
+	if (give_back)
+		full[page].w = 0;
 
 	for (; h--; row++)
 		cells[page][row] = (uint16_t)(give_back ? cells[page][row] | bits : cells[page][row] & ~bits);
@@ -96,6 +100,7 @@ static void frame_free(uint32_t index)
 void sprites_power_on(void)
 {
 	memset(cells, 0, sizeof cells);
+	memset(full, 0, sizeof full);
 	memset(taken, 0xFF, sizeof taken);
 	for (uint32_t i = 0; i < CHAINS; i++)
 		chain[i] = NONE;
@@ -141,6 +146,7 @@ void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take
 			{
 				/* (it may have been the sprites' all the time) */
 				cells[page][row & 15u] |= taken[page][row & 15u] & bit;
+				full[page].w = 0;
 				taken[page][row & 15u] &= (uint16_t)~bit;
 				continue;
 			}
@@ -172,7 +178,7 @@ static bool slot_find(uint32_t page, uint32_t w, uint32_t h, struct sprite_piece
 	const uint32_t columns = (w + 3u) / 4u, lines = (h + 15u) / 16u;
 	const uint32_t columns_first = (w + 4u) / 4u, lines_first = (h + 16u) / 16u;
 
-	if (columns_first > 16u || lines_first > 16u)
+	if (columns_first > 16u || lines_first > 16u || (full[page].w && w >= full[page].w && h >= full[page].h))
 		return false;
 	for (uint32_t row = 0; row + lines <= 16u; row++)
 	{
@@ -200,6 +206,11 @@ static bool slot_find(uint32_t page, uint32_t w, uint32_t h, struct sprite_piece
 		piece->slot_w = (uint8_t)(piece->slot_column ? columns : columns_first);
 		cells_mark(page, piece->slot_column, row, piece->slot_w, deep, false);
 		return true;
+	}
+	if (!full[page].w || w * h < (uint32_t)full[page].w * full[page].h)
+	{
+		full[page].w = (uint8_t)w;
+		full[page].h = (uint8_t)h;
 	}
 	return false;
 }

@@ -135,7 +135,7 @@ def check(name, folder, at, expected=None):
     reference = (ROOT / "build/ps1test/reference" / f"{name}.compact").read_text().splitlines()
     apart = next((frame for frame in range(0, frames, EVERY) if hashes[frame // EVERY] != int(reference[frame].split()[0], 16)), None)
     good = done == 1 and apart is None and frames == wanted and frames > 0
-    events, unheard, spent, longest, *sounds = struct.unpack_from("<1028I", ram, at + 4 * HEAD + 8192 + 32768)
+    events, unheard, spent, longest, *sounds, tails = struct.unpack_from("<1029I", ram, at + 4 * HEAD + 8192 + 32768)
     if expected == {}:    # (played as it is: the sound program runs from the timer)
         heard = f"sound {spent * 8 / 33868800 / (frames / 60) * 100:.1f} % of the CPU, {longest * 8 / 2153:.0f} lines at most"
     else:
@@ -144,7 +144,7 @@ def check(name, folder, at, expected=None):
         heard = f"{events} of {asked} sound events" + (", the same" if wrong is None else f", apart in {wrong * 128}-{wrong * 128 + 127}")
         good = good and wrong is None and abs(events - asked) < 128
     good = good and not unheard
-    heard += f", {unheard} notes missing"
+    heard += f", {unheard} notes missing" + (f", {tails} of an effect cut by the next stage's sounds" if tails else "")
     of = len(lines)
     seen = ""
     if expected == {}:

@@ -294,6 +294,20 @@ static void sampled_rate(uint32_t voice, uint16_t pitch)
 	spu_pitch(voice, rate);
 }
 
+static void note_missing(uint32_t what)
+{
+	const uint32_t after = sound_counts.batches - sound_counts.set_batch;
+
+	if (after < 235u)    /* (a second) */
+	{
+		sound_counts.tails++;
+		return;
+	}
+	sound_counts.missing++;
+	sound_counts.missing_after = after;
+	sound_counts.missing_what = what;
+}
+
 /* The voices of 'sounding' (a bit each) sound, the rest are silent; one that starts, starts from its sample's start */
 static void sampled_sounding(uint8_t sounding)
 {
@@ -311,9 +325,7 @@ static void sampled_sounding(uint8_t sounding)
 		sampled[voice].position = sampled[voice].stop = 0;
 		if (!sampled[voice].at)
 		{
-			sound_counts.missing++;
-			sound_counts.missing_after = sound_counts.batches - sound_counts.set_batch;
-			sound_counts.missing_what = voice;
+			note_missing(voice);
 			continue;
 		}
 		spu_start(voice, sampled[voice].at);
@@ -567,9 +579,7 @@ static void strike(uint32_t voice)
 	at = patch < end && places ? places[SOUND_PS1_SAMPLES + (uint32_t)(zone - sound_ps1_zones)] : 0u;
 	if (!at)
 	{
-		sound_counts.missing++;
-		sound_counts.missing_after = sound_counts.batches - sound_counts.set_batch;
-		sound_counts.missing_what = 0x10000u | (uint32_t)note.patch << 8 | ((uint32_t)note.pitch >> 8 & 0xFFu);
+		note_missing(0x10000u | (uint32_t)note.patch << 8 | ((uint32_t)note.pitch >> 8 & 0xFFu));
 		return;
 	}
 	if (!synth[voice].known)

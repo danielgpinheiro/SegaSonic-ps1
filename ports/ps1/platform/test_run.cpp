@@ -97,6 +97,7 @@ static void over() {
     ps1_test.missing = render_counts.sprites_missing + render_counts.tiles_missing;
     ps1_test.full = render_counts.packets_full + render_counts.uploads_full + render_counts.list_full + render_counts.cache_full;
     ps1_test.sound_missing = sound_counts.missing;
+    ps1_test.sound_tails = sound_counts.tails;
     ps1_test.sound_spent = g_soundTime.spent;
     ps1_test.sound_longest = g_soundTime.longest;
     ps1_test.done = 1;

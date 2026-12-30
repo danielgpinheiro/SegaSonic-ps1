@@ -172,7 +172,7 @@ int main(int argc, char **argv)
 	fclose(events);
 	fclose(hashes);
 	fclose(output);
-	printf("%u batches, %u notes, %u missing, %u songs cut, %u notes waited at most\n", sound_counts.batches, sound_counts.notes, sound_counts.missing,
+	printf("%u batches, %u notes, %u missing, %u at a set's end, %u songs cut, %u notes waited at most\n", sound_counts.batches, sound_counts.notes, sound_counts.missing, sound_counts.tails,
 		sound_counts.songs_cut, sound_counts.strikes_most);
 	return 0;
 }
