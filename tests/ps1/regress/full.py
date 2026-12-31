@@ -342,6 +342,35 @@ def the_whole_game_for_one():
     expect(good and "55840 of 55840 frames, the same" in line and "missing 0, full 0" in line, line[:600])
 
 
+@reg(74, "PCSX-Redux ends, or its script hears no more, after some ten thousand fields", "full")
+def a_script_hears_every_field():
+    """(without a game: half a minute)"""
+    if not Path(run.REDUX).exists():
+        raise Skipped("no PCSX-Redux")
+    mine = PS1 / "run/regress-fields"
+    mine.mkdir(parents=True, exist_ok=True)
+    (mine / "pcsx.json").write_text('{"SPU": {"Mute": true}, "emulator": {"Mcd1Inserted": false, "Mcd2Inserted": false}}')
+    (mine / "run.lua").write_text(run.FIELDS + """PCSX.settings.emulator.Scaler = 10000
+local heard = 0
+eachField(function()
+  heard = heard + 1
+  if heard == 70000 then
+    print('HEARD ' .. heard)
+    io.stdout:flush()
+    PCSX.quit(0)
+  end
+end)
+""")
+    seats.take(1)
+    try:
+        with open(mine / "log.txt", "w") as log:
+            ended = run.watched([run.REDUX, "-cli", "-testmode", "-portable", mine, "-bios", run.EMU / "pcsx-redux-16mb/openbios.bin", "-2mb", "-no-webserver", "-run",
+                                 "-stdout", "-dofile", mine / "run.lua"], cwd=mine, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+    finally:
+        seats.give(1)
+    expect("HEARD 70000" in (mine / "log.txt").read_text(), f"PCSX-Redux ended with {ended} before its script heard 70,000 fields")
+
+
 @reg(74, "nor is it played in DuckStation", "full")
 def the_whole_game_in_duckstation():
     whole()

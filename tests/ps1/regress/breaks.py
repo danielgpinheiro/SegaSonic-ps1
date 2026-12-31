@@ -1,8 +1,10 @@
 """Each problem of docs/ps1/REGRESSIONS.md put back, for tools/ps1/prove_regress.py: the test of that number has to fail with it.
 Break(edits, steps, drawn, stops): 'edits' are (file, old text, new text); 'steps' what has to be made again; 'drawn' the scripts to draw;
 'stops' a pattern of what a step says when the build itself refuses the problem."""
+import subprocess
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 PY = sys.executable
 HOST = (("make", "-s", "host"),)
@@ -115,7 +117,6 @@ BREAKS = {
 
 # the ones of full.py; a number that is in fast.py too has another one there. The emulators' programs are made by the tests themselves
 RELEASE = ((PY, "tools/ps1/exe/make.py", "release"),)
-SLOWLY = Break([(GPU, "constexpr uint32_t kReadBlocks = 4;", "constexpr uint32_t kReadBlocks = 1;")])
 EVERY_ROW = Break([(RENDER, "		if (!(text_rows >> y & 1u))\n			continue;", "		text_rows = ~0u;")])
 
 FULL_BREAKS = {
@@ -134,7 +135,9 @@ FULL_BREAKS = {
     39: Break([(SPRITES, " && render_set() != 17u)", ")")]),
     # (single speed)
     41: Break([(CD, "m_mode = slow ? 0x20 : 0xA0;", "m_mode = 0x20;")]),
-    42: SLOWLY,
+    # (the sets as they were made before the whole games were in them)
+    42: Break([], pack("layout"), data={PACK + "uses.txt": lambda raw: subprocess.run(["git", "show", "f854e4f:tools/ps1/pack/uses.txt"], capture_output=True, check=True,
+                                                                                     cwd=Path(__file__).parent).stdout}),
     46: Break([(SOUND, "static_cast<uint16_t>(when + 1) <= kRound ? kRound : when", "when")]),
     50: Break([(GAME, "    if (s_picture) s_picture();\n    ps1::fiberYield();\n", "    if (s_picture) s_picture();\n"), (GAME, "    ps1::cardFrame();\n}", "    ps1::cardFrame();\n    ps1::fiberYield();\n}")], RELEASE),
     51: Break([("ports/ps1/platform/rumble.cpp", "{0x01, 0x44, 0x00, 0x01}", "{0x01, 0x44, 0x00, 0x00}")], RELEASE),
@@ -147,5 +150,7 @@ FULL_BREAKS = {
     59: Break([("runtime/src/video_layer_native.c", "#if defined(SEGASONIC_VIDEO_PACKED) && defined(SEGASONIC_PS1)\n	/* Two cells", "#if 0\n	/* Two cells")]),
     60: Break([("tools/ps1/sim/build.py", "    data, resident = blocks.make(objects, guards)\n    # (the tables' pointers are the data's; the program's own, without a value, give way)\n", ""), ("tools/ps1/sim/build.py", "    objects[objects.index(of_tables)] = weak\n", "    objects[objects.index(of_tables)] = weak\n    data, resident = blocks.make(objects, guards)\n")]),
     73: Break([(GAME, "    if (!testPlays()) {\n        soundVolume", "    if (!testOpen()) {\n        soundVolume")]),
-    74: Break([(RUN, "if calls == (most or 30000) then", "if calls == (most or 30000000) then")]),
+    # (the beat's line happens to keep it from ending, too)
+    74: Break([(RUN, "if calls == (most or 30000) then", "if calls == (most or 30000000) then"),
+               (RUN, "      if math.fmod(calls, 500) == 1 then io.open('beat', 'w'):close() end    -- (watched() looks at it)\n", "")]),
 }
