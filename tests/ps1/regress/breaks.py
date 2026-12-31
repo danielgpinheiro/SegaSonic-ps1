@@ -84,6 +84,7 @@ BREAKS = {
     43: Break([("ports/ps1/sound/layer.c", "			sound_counts.songs_cut++;\n			sound_music_ends();", "			sound_counts.songs_cut++;")]),
     44: Break([("ports/ps1/platform/sound.cpp", "static_cast<uint16_t>(when + 1) < 2 ? 1 : when", "when")]),
     45: Break([(SOUND, "    if (static_cast<uint16_t>(line - s_looked) < 100) return;\n", "")]),
+    46: Break([(SOUND, "static_cast<uint16_t>(when + 1) <= kRound ? kRound : when", "when")]),
     47: Break([(PACK + "sounds.py", "for song in range(PLAYLISTS)}", "for song in range(2)}")], pack("sounds")),
     48: Break([(PACK + "sounds.py", 'sorted((ROOT / "build/ps1test/scripts").glob("*.ssi"))', "()")], pack("sounds")),
     49: Break([("ports/ps1/sound/layer.c", "{ 0xFF, 0x01, 1, 0, 0x7F, 0xFF, 0x2F }", "{ 0xFF, 0x2F, 0, 0, 0, 0, 0 }")]),
@@ -108,6 +109,7 @@ BREAKS = {
     68: Break([("tools/ps1/sim/check_logic.py", '(done.stderr[:1500] or f"ended with {done.returncode}") if', "done.stderr[:1500] if")]),
     69: Break([(PLAY, "PadType = 'Keyboard'", "PadType = 'Auto'")]),
     71: Break([(MAKE, "fcntl.LOCK_EX if building else fcntl.LOCK_SH", "fcntl.LOCK_SH")]),
+    77: Break([(RUN, "        fcntl.flock(turn, fcntl.LOCK_EX)\n", "")]),
     72: Break([(RUN, " and blanks < %d and", " and os.time() < %d and")]),
 }
 
@@ -133,8 +135,7 @@ FULL_BREAKS = {
     # (single speed)
     41: Break([(CD, "m_mode = slow ? 0x20 : 0xA0;", "m_mode = 0x20;")]),
     42: SLOWLY,
-    # (psyqo's own fault, oftener: an interrupt of the timer that does not come, twice a minute)
-    46: Break([(SOUND, "    static uint32_t before;\n", "    static uint32_t before, looks;\n    if (s_timed && !s_paused && ++looks % 1800 == 0) target(static_cast<uint16_t>(now() - 100));\n")], RELEASE),
+    46: Break([(SOUND, "static_cast<uint16_t>(when + 1) <= kRound ? kRound : when", "when")]),
     50: Break([(GAME, "    if (s_picture) s_picture();\n    ps1::fiberYield();\n", "    if (s_picture) s_picture();\n"), (GAME, "    ps1::cardFrame();\n}", "    ps1::cardFrame();\n    ps1::fiberYield();\n}")], RELEASE),
     51: Break([("ports/ps1/platform/rumble.cpp", "{0x01, 0x44, 0x00, 0x01}", "{0x01, 0x44, 0x00, 0x00}")], RELEASE),
     54: Break([(RENDER, "				if (mirror | over)", "				if (true)")]),
@@ -142,8 +143,9 @@ FULL_BREAKS = {
     56: Break([(RENDER, "		if (u1 > 255u || v1 > 255u)\n		{\n			quad_add(&draw->turned, (int16_t)x", "		if (true)\n		{\n			quad_add(&draw->turned, (int16_t)x"),
               ("ports/ps1/render/cells.S", "	bne	more, some, 8f\n", "	b	8f\n")]),
     58: EVERY_ROW,
-    59: EVERY_ROW,
+    # (the level's pages cell by cell again)
+    59: Break([("runtime/src/video_layer_native.c", "#if defined(SEGASONIC_VIDEO_PACKED) && defined(SEGASONIC_PS1)\n	/* Two cells", "#if 0\n	/* Two cells")]),
     60: Break([("tools/ps1/sim/build.py", "    data, resident = blocks.make(objects, guards)\n    # (the tables' pointers are the data's; the program's own, without a value, give way)\n", ""), ("tools/ps1/sim/build.py", "    objects[objects.index(of_tables)] = weak\n", "    objects[objects.index(of_tables)] = weak\n    data, resident = blocks.make(objects, guards)\n")]),
     73: Break([(GAME, "    if (!testPlays()) {\n        soundVolume", "    if (!testOpen()) {\n        soundVolume")]),
-    74: Break([("ports/ps1/platform/test_run.cpp", "        s_read += more;\n", "")]),
+    74: Break([(RUN, "if calls == (most or 30000) then", "if calls == (most or 30000000) then")]),
 }

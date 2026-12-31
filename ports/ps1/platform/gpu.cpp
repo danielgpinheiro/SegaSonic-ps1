@@ -382,6 +382,7 @@ uint32_t ps1::gpuPictureHash(uint32_t picture, uint32_t *keep) {
     return hash;
 }
 #ifdef PS1_TEST
+bool ps1::gpuBusy() { return busy(); }
 namespace ps1 {
 uint32_t g_missing, g_missingFirst;    /* the last one, its highest bit for a sprite; the first one's frame */
 }

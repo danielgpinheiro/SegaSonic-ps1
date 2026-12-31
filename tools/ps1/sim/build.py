@@ -24,7 +24,9 @@ def run(command, **more):
     more.pop("check", None)
     done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode:
-        sys.exit(f"{Path(command[0]).name} ended with {done.returncode}\n{done.stderr[-4000:]}")
+        # (the errors themselves first: a compiler's warnings may be longer than what is told)
+        errors = "\n".join(line for line in done.stderr.splitlines() if "error" in line or "undefined reference" in line)
+        sys.exit(f"{Path(command[0]).name} ended with {done.returncode}\n{errors[:2000] or done.stderr[-4000:]}")
     return done
 
 

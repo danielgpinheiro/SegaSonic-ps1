@@ -11,6 +11,7 @@ namespace ps1 {
 void gpuStart();                         /* once the disc is open; without the pictures' files nothing is drawn */
 bool gpuSend(uint32_t next);             /* the list made in the last frame starts; the one made from now on is for picture 'next' */
 void gpuWaitForSprites();                /* tests: from now on a sprite's block is waited for */
+bool gpuBusy();                          /* tests: it still draws */
 void gpuWait();                          /* until everything sent is drawn */
 uint32_t gpuHidden();                    /* the picture that is not shown now */
 void gpuDrawNow(uint32_t picture);       /* the game's state as it is, drawn to its end */

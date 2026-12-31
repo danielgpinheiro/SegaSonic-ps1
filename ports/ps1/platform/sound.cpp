@@ -136,6 +136,11 @@ uint16_t now() {
 /* (never the count's last or its first: PCSX-Redux gives no interrupt at 0xFFFF, and there is no need to know what a console does) */
 void target(uint16_t when) { COUNTERS[2].target = static_cast<uint16_t>(when + 1) < 2 ? 1 : when; }
 
+/* A time just after the count went round is not seen: whoever looks at the timer late finds it past the target already, and the count smaller than it was before
+   (PCSX-Redux and DuckStation, up to 2; a console was not asked). 15 us later there is no doubt */
+constexpr uint16_t kRound = 64;
+uint16_t pastTheRound(uint16_t when) { return static_cast<uint16_t>(when + 1) <= kRound ? kRound : when; }
+
 bool due(uint16_t when, uint16_t at) { return static_cast<int16_t>(when - at) <= 0; }
 
 void work() {
@@ -152,7 +157,7 @@ void work() {
             s_strike = static_cast<uint16_t>(s_strike + SOUND_STRIKE_COUNTS);
         } else {
             const uint16_t next = sound_strike_waits() && static_cast<int16_t>(s_strike - s_batch) < 0 ? s_strike : s_batch;
-            target(next);
+            target(pastTheRound(next));
             if (static_cast<int16_t>(next - now()) > 8) break;    /* (or it may be past before it is looked at) */
             while (!due(next, now())) {
             }
@@ -182,7 +187,7 @@ void goOn() {
     if (!s_timed) return;
     s_batch = static_cast<uint16_t>(now() + SOUND_BATCH_COUNTS);
     s_looked = COUNTERS[1].value;
-    target(s_batch);
+    target(pastTheRound(s_batch));
     psyqo::Hardware::CPU::IReg.access() = ~kTimer;
     psyqo::Hardware::CPU::IMask.access() = psyqo::Hardware::CPU::IMask.access() | kTimer;
 }
@@ -211,6 +216,8 @@ void ps1::soundStart(uint8_t *room, bool timed) {
     }
     psyqo::Kernel::fastEnterCriticalSection();
     syscall_sysEnqIntRP(0, &s_handler);
+    /* the BIOS's own handler comes later in the same interrupt, and would acknowledge a timer that ended after ours had looked: nobody would hear of it */
+    syscall_setTimerAutoAck(2, 0);
     psyqo::Kernel::fastLeaveCriticalSection();
     COUNTERS[2].mode = 0x250;    /* the clock / 8, an interrupt each time at the target, round at 65536 */
     s_timed = true;

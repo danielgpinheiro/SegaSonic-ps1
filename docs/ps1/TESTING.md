@@ -28,8 +28,8 @@ in the middle (A), an error, not ready, a wrong bit, or every Nth read's last Pa
 --cd "S 20" -- SCRIPT` does one of them, `--on duckstation` too. With `"E 1"` nothing can be read and the stop screen has to come.
 Every other run fails when the disc's counters are not 0.
 
-`through_whole_1p` at the console's pace is too long for PCSX-Redux, whose Lua stops after about 65,500 fields (`no memory from the emulator`): play it
-with `--on duckstation`, half a minute.
+`through_whole_1p` at the console's pace is over 65,500 fields, and a listener of PCSX-Redux's Lua hears no more than that: `run.py` puts another in its
+place every 30,000 (`eachField`). It takes six minutes there and four in DuckStation.
 
 | Check | What it compares | Reference |
 |---|---|---|

@@ -144,11 +144,25 @@ void render_sprites_all(const uint8_t *given)
 	file_all = given;
 }
 
-void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take)
+/* (seldom, and so rather small than quick) */
+__attribute__((cold)) void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take)
 {
-	const uint32_t first = (x - RENDER_WIDTH) / 4u, end = (x + w - RENDER_WIDTH + 3u) / 4u;
+	const uint32_t first = (x - RENDER_WIDTH) / 4u, end = (x + w - RENDER_WIDTH + 3u) / 4u, top = y / 16u, bottom = (y + h + 15u) / 16u;
 
-	for (uint32_t row = y / 16u; row < (y + h + 15u) / 16u; row++)
+	/* the frames with a piece there go first. (Looked for by the cell, a bitmap's room took more than a field) */
+	for (uint32_t i = 0; take && i < FRAMES; i++)
+		for (uint32_t p = 0; frames[i].key && p < frames[i].pieces; p++)
+		{
+			const struct sprite_piece *const piece = &frames[i].piece[p];
+			const uint32_t column = piece->slot_page % 11u * 16u + piece->slot_column, row = piece->slot_page / 11u * 16u + piece->slot_row;
+
+			if (column < end && column + piece->slot_w > first && row < bottom && row + piece->slot_h > top)
+			{
+				frame_free(i);
+				break;
+			}
+		}
+	for (uint32_t row = top; row < bottom; row++)
 		for (uint32_t column = first; column < end; column++)
 		{
 			const uint32_t page = column / 16u + (row / 16u) * 11u;
@@ -167,19 +181,6 @@ void sprites_room_take(uint32_t x, uint32_t y, uint32_t w, uint32_t h, bool take
 			if (taken[page][row & 15u] & bit)
 				continue;
 			taken[page][row & 15u] |= bit;
-			if (!(cells[page][row & 15u] & bit))
-				for (uint32_t i = 0; i < FRAMES; i++)
-					for (uint32_t p = 0; frames[i].key && p < frames[i].pieces; p++)
-					{
-						const struct sprite_piece *piece = &frames[i].piece[p];
-
-						if (piece->slot_page == page && (column & 15u) - piece->slot_column < piece->slot_w
-							&& (row & 15u) - piece->slot_row < piece->slot_h)
-						{
-							frame_free(i);
-							break;
-						}
-					}
 			if (cells[page][row & 15u] & bit)
 				free_cells[page]--;
 			cells[page][row & 15u] &= (uint16_t)~bit;

@@ -9,6 +9,7 @@
 
 #include <common/syscalls/syscalls.h>
 #include <psyqo/alloc.h>
+#include <psyqo/gpu.hh>
 
 #include "cd.hh"
 #include "fiber.hh"
@@ -22,6 +23,7 @@ extern "C" {
 #include "../test/state_compact.h"
 #include "../render/render.h"
 #include "../sound/layer.h"
+#include "video/native.h"
 #include "console.h"
 
 ps1_test_run ps1_test;
@@ -44,8 +46,9 @@ extern uint32_t g_missing, g_missingFirst;    /* gpu.cpp */
 }
 static bool s_playing;
 static uint16_t s_from;
+static bool s_apart = true;    /* the hash or the disc took fields: until a frame waits for a blank again, the turns say nothing of the game */
 static uint32_t s_disc;    /* the lines the disc had taken before the frame */
-static constexpr uint32_t kRoom = 5;    /* sectors */
+static constexpr uint32_t kRoom = 4;    /* sectors */
 alignas(4) static uint8_t s_script[kRoom * 2048];
 static uint32_t s_sectors, s_read, s_shift;    /* of the script, and the ones that were read; ps1_test.lines[frame >> s_shift] */
 
@@ -98,8 +101,39 @@ void ps1::testFrame() {
         uint32_t parts[COMPACT_PARTS];
         ps1_test.hashes[frame / ps1_test.every] = state_compact_hash(parts);
         s_from = static_cast<uint16_t>(s_from + lines() - from);    /* (not the frame's) */
+        s_apart = true;
     }
     ps1_test.frames = frame + 1;
+}
+
+/* 224 of a field's 263 lines are on the screen (gpuStart): the blank comes after the last, and a turn within the others is not seen */
+static constexpr uint16_t kHidden = 263 - 224 - 1;
+static bool s_timed;
+static ps1_test_run::slow_frame s_last;
+
+/* the pictures have turned: how the last frame's came to the screen */
+static void turned() {
+    using namespace ps1;
+    static uint32_t before;
+    static uint16_t blank;    /* the line the last vertical blank came at: known when a frame waited for it, and each is 263 after the one before */
+    const uint32_t field = g_gpu->getFrameCount(), fields = field - before;
+    const uint16_t now = lines(), turn = static_cast<uint16_t>(now - blank - fields * 263);
+    before = field;
+    blank = static_cast<uint16_t>(blank + fields * 263);
+    const bool waited = turn < 3 || turn > 263, apart = s_apart || s_last.disc || !s_last.shown;
+    if (waited || !s_timed) blank = now;
+    s_apart = apart && !waited;
+    if (!s_timed) return;
+    s_timed = false;
+    s_last.turn = turn > 263 ? 0 : turn;
+    s_last.fields = static_cast<uint8_t>(fields < 255 ? fields : 255);
+    s_last.busy = gpuBusy();
+    const bool counts = !apart, seen = counts && (fields > 1 || s_last.turn > kHidden);
+    ps1_test.seen += seen;
+    ps1_test.unfinished += counts && s_last.busy;
+    if (!seen && !(counts && s_last.busy)) return;
+    if (ps1_test.slow_count < sizeof ps1_test.slow / sizeof *ps1_test.slow) ps1_test.slow[ps1_test.slow_count] = s_last;
+    ps1_test.slow_count++;
 }
 
 /* the game waits again: how long the frame took whose list was made */
@@ -116,6 +150,8 @@ static void timed() {
     most(ps1_test.draw, g_drawLines);
     ps1_test.most = took > ps1_test.most ? took : ps1_test.most;
     ps1_test.over += took > 263;
+    s_last = {frame, static_cast<uint16_t>(took), static_cast<uint16_t>(g_drawLines), static_cast<uint16_t>(disc), 0, 0, 0, video_state.settings.display_on, static_cast<uint8_t>(render_set())};
+    s_timed = true;
     ps1_test.draw_most = g_drawLines > ps1_test.draw_most ? g_drawLines : ps1_test.draw_most;
     if (static uint32_t late; late != render_counts.sprites_late) {
         late = render_counts.sprites_late;
@@ -140,6 +176,7 @@ static void over() {
     ps1_test.full = render_counts.packets_full + render_counts.uploads_full + render_counts.list_full + render_counts.cache_full;
     ps1_test.sound_missing = sound_counts.missing;
     ps1_test.sound_tails = sound_counts.tails;
+    ps1_test.sound_lost = g_soundTime.lost;
     ps1_test.sound_spent = g_soundTime.spent;
     ps1_test.sound_longest = g_soundTime.longest;
     ps1_test.done = 1;
@@ -176,6 +213,7 @@ bool ps1::testFrames(void (*frame)()) {
     if (!s_playing) return false;
     if (ps1_test_paced == 1) {
         if (ps1_test.done) return true;
+        turned();
         gpuSend(g_gpu->getParity() ^ 1u);
         s_disc = g_cd.lines;
         s_from = lines();

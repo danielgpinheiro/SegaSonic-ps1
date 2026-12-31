@@ -42,8 +42,10 @@ memory, 209 KB of songs), is read then, once; the picture stays. The song starts
 
 The program's batches run from root counter 2 at a target that moves. Two rules came from a program that stopped for good at about field
 1,087 in PCSX-Redux: the target is never 0xFFFF or 0 (`target()`), and once a field `soundWatch()` starts the timer again if no batch has run
-since the last (`g_soundTime.lost` counts them). An interrupt is lost now and then all the same (once in 9,000 fields): the SDK's way of
-acknowledging others can drop one. The music then waits 16 ms at most, in a load too, as the counter comes round to its target.
+since the last (`g_soundTime.lost` counts them: none any more). Until the evening of 2026-12-30 the music waited 16 ms once in some 3,000 fields (REG-046): each time
+the target was within 2 counts of where the counter goes round, and the emulators give no interrupt then. `pastTheRound()` waits 64 counts (15 us) more.
+And the BIOS's own handler of the timer, which comes after ours, does not acknowledge it any more (`syscall_setTimerAutoAck`): by its code it could take
+one that ended in between; that was not seen to happen.
 
 **During loads** the program goes on from the timer: over a play with the title, a stage, game over and the demos, no batch was more than
 0.09 ms late (`tools/ps1/exe/play.py` says it at its end; PCSX-Redux). Only while a set is written to the chip is it held. **Fades** are the sound

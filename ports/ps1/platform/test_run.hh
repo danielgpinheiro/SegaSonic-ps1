@@ -28,6 +28,15 @@ extern "C" struct ps1_test_run {
     uint32_t sound_missing, sound_spent, sound_longest;    /* notes without a sound; of the CPU's clock / 8, the timer's interrupts */
     uint32_t sound_hashes[1024];                   /* after 128 events, 256... */
     uint32_t sound_tails;                          /* notes of effects of the set before, which the new one lacks */
+    uint32_t sound_lost;                           /* times the sound program's timer was not heard of (soundWatch) */
+    uint32_t seen, unfinished;                     /* played as it is: frames whose picture came a field late or was turned to while the screen was drawn; the ones
+                                                      the GPU was still drawing then. (Nothing shown, or the disc waited for: not counted) */
+    uint32_t slow_count;
+    struct slow_frame {
+        uint32_t frame;
+        uint16_t lines, draw, disc, turn;          /* disc: apart from 'lines'; turn: the lines from the vertical blank to the turn of the pictures */
+        uint8_t fields, busy, shown, set;          /* the fields the picture before stayed; the GPU still drew; 0: nothing was on the screen */
+    } slow[40];                                    /* the first of the frames of the two counts */
 } ps1_test;
 
 namespace ps1 {

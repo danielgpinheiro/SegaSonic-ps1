@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from lib import (ASSETS, BIN, HERE, OUT, PACK, PS1, ROOT, SCRIPTS, SIMULATOR, Failed, Skipped, code, elf, expect, home, logic, names, need, none_of, once, python, reg, rows, tool,
@@ -423,6 +424,30 @@ int main() {{
     expect(code_ == 0, said)
 
 
+@reg(46, "the sound's timer waits for a time just after its count goes round, which is missed now and then")
+def the_timer_waits_past_the_round():
+    source = text("ports/ps1/platform/sound.cpp")
+    found = re.search(r"^constexpr uint16_t kRound = .*;\n.*pastTheRound.*$", source, re.M)
+    expect(found, "sound.cpp has no pastTheRound() any more: look at this test")
+    bare = [line.strip() for line in source.splitlines() if re.search(r"(?<!void )\btarget\((?!pastTheRound)", line)]
+    expect(not bare, f"a target set without it: {bare}")
+    OUT.mkdir(parents=True, exist_ok=True)
+    made = OUT / "round.cpp"
+    made.write_text(f"""#include <cstdint>
+#include <cstdio>
+{found[0]}
+int main() {{
+    for (uint32_t when = 0; when < 65536; when++) {{
+        const uint32_t at = pastTheRound(static_cast<uint16_t>(when));
+        if (at < 32 || at == 0xFFFF || ((at - when) & 0xFFFF) > 80) return printf("for %u it waits until %u; ", when, at), 1;
+    }}
+}}
+""")
+    tool("c++", "-std=c++20", "-w", made, "-o", OUT / "round")
+    code_, said = tool(OUT / "round", good=False)
+    expect(code_ == 0, said)
+
+
 @reg(45, "the sound's timer is taken for stopped, and started again while it runs")
 def the_timer_is_let_alone():
     """soundWatch() with made up times: two looks in one field (after a long frame), one just after a set changed, and a timer that does stand still"""
@@ -694,6 +719,27 @@ def no_build_under_a_run():
     expect("with hold(folder, True):" in text("tools/ps1/exe/make.py"), "make.program does not hold the folder")
     for name in ("run.py", "idle.py", "play.py"):
         expect("= make.hold(folder)" in text(f"tools/ps1/exe/{name}"), f"{name} does not hold the program it plays")
+
+
+@reg(77, "two runs of one program at once: one is played with the other's settings")
+def one_run_at_a_time_changes_the_program():
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        exe = folder / "segasonic.exe"
+        exe.write_bytes(bytes(0x1000))
+        ask = """import sys, time; from pathlib import Path; sys.path.insert(0, sys.argv[1]); import run
+folder, mine = Path(sys.argv[2]), int(sys.argv[3])
+for _ in range(20):
+    with run.patched(folder, {0x80010000: mine, 0x80010010: mine}):
+        time.sleep(0.005)
+        raw = (folder / "segasonic.exe").read_bytes()
+        if raw[0x800] != mine or raw[0x810] != mine:
+            sys.exit("a run's image is made with another's settings")
+"""
+        with ThreadPoolExecutor(3) as pool:
+            for code_, said in pool.map(lambda mine: tool(sys.executable, "-c", ask, ROOT / "tools/ps1/exe", folder, mine, good=False), (1, 2, 3)):
+                expect(code_ == 0, said[-200:])
+        expect(exe.read_bytes() == bytes(0x1000), "the program is not as it was after the runs")
 
 
 @reg(72, "a run ends too early on a busy Mac: its limit is in the Mac's seconds")

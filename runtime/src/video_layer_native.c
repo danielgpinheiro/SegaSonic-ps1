@@ -22,9 +22,11 @@ static bool bit(uint32_t value, int number)
 	return (value >> number) & 1u;
 }
 
-struct video video_state;
 #ifdef SEGASONIC_PS1
+struct video video_state __attribute__((aligned(4)));    /* (video_pages_fill writes two cells at a time) */
 struct video_marks video_marks;
+#else
+struct video video_state;
 #endif
 
 /* ---- the settings, by their names ---- */
@@ -743,10 +745,22 @@ void video_mixing_defaults(const struct video_mixing_table *table)
 
 void video_pages_fill(uint32_t first, uint32_t count, uint32_t cell)
 {
+#if defined(SEGASONIC_VIDEO_PACKED) && defined(SEGASONIC_PS1)
+	/* Two cells at a time: one by one, the 56 pages of a new level were most of a field on the PS1. (No page asked for is past the last) */
+	typedef uint32_t __attribute__((may_alias)) two_cells;
+	const uint32_t both = (uint16_t)cell * 0x10001u;
+	two_cells *to = (two_cells *)(void *)&video_state.word[0x200u * first], *const end = to + 0x100u * count;
+
+	_Static_assert(__alignof__(video_state) >= sizeof(two_cells) && offsetof(struct video, word) == 0, "the tile memory begins at a whole word");
+	memset(&video_marks.cells[0x20u * first], 0xFF, 0x20u * count);
+	for (; to < end; to += 4)
+		to[0] = both, to[1] = both, to[2] = both, to[3] = both;
+#else
 	uint32_t index;
 
 	for (index = 0; index < 0x200u * count; index++)
 		video_state_put_cell(0x200u * first + index, (uint16_t)cell);
+#endif
 }
 
 uint32_t video_words_fill(video_cell_place place, uint32_t count, uint32_t value)

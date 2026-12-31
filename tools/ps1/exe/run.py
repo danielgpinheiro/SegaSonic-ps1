@@ -6,6 +6,7 @@ references of the home version (make test-home). Usage: run.py [--pictures | --p
 Exit 0 when all are the same."""
 import argparse
 import contextlib
+import fcntl
 import json
 import os
 import shutil
@@ -31,15 +32,40 @@ DUCK = EMU / "duckstation-gh3-headless/duckstation-regtest"
 SEVERAL = ("_2p", "_3p", "death")
 HEAD = 22    # struct ps1_test_run (test_run.hh)
 
-LUA = """local ffi = require('ffi')
+# PCSX-Redux before 2026-12 leaves a value on a listener's stack at each call, and that has room for 65,500: one listener does not hear more fields. Each has a
+# stack of its own, so another takes over in time: between two events, for it crashes when a listener goes within one)
+FIELDS = """local function eachField(work, most)
+  local listen
+  function listen()
+    local calls = 0
+    listener = PCSX.Events.createEventListener('GPU::Vsync', function()
+      calls = calls + 1
+      if math.fmod(calls, 500) == 1 then io.open('beat', 'w'):close() end    -- (watched() looks at it)
+      if calls == (most or 30000) then
+        PCSX.nextTick(function()
+          listener = nil    -- (its remove() frees it twice)
+          collectgarbage()
+          collectgarbage()
+          listen()
+        end)
+      end
+      work()
+    end)
+  end
+  listen()
+end
+"""
+
+LUA = FIELDS + """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
+PCSX.settings.emulator.Scaler = 10000    -- (percent: as quick as this computer can)
 PCSX.settings.emulator.Mcd1Inserted = false
 PCSX.settings.emulator.Mcd2Inserted = false
 for port = 1, 2 do PCSX.settings.pads[port].PadType = 'Keyboard' end    -- (a keyboard, which it has none of: else it plays with the Mac's own gamepad)
 local ram = ffi.cast('uint8_t*', PCSX.getMemPtr())
 local test = ffi.cast('uint32_t*', ram + 0x%x)
 local blanks, ended, seen, since = 0, false, 0, 0
-listener = PCSX.Events.createEventListener('GPU::Vsync', function()
+eachField(function()
   blanks = blanks + 1
   if test[0] == 0x52545353 and test[2] ~= seen then
     seen, since = test[2], blanks
@@ -58,9 +84,10 @@ end)
 
 def watched(command, **given):
     """runs it; ends it when it stands still: a program that stops leaves the emulator waiting, its messages not written yet. Or when its messages
-    are over 64 MB: a program that crashes in a loop writes one each time (112 GB in 6 minutes, once)"""
-    run, before, idle = subprocess.Popen(command, **given), None, 0
-    while run.poll() is None and idle < 60 and os.fstat(given["stdout"].fileno()).st_size < 64 << 20:
+    are over 64 MB: a program that crashes in a loop writes one each time (112 GB in 6 minutes, once). Or when its script has heard no field for three
+    minutes (eachField): nothing else would end it"""
+    run, before, idle, beat = subprocess.Popen(command, **given), None, 0, Path(given["cwd"]) / "beat"
+    while run.poll() is None and idle < 60 and os.fstat(given["stdout"].fileno()).st_size < 64 << 20 and not (beat.exists() and time.time() - beat.stat().st_mtime > 180):
         time.sleep(1)
         spent = subprocess.run(["ps", "-o", "time=", "-p", str(run.pid)], capture_output=True, text=True).stdout.strip().split(".")[0]
         idle = idle + 1 if spent == before else 0
@@ -83,12 +110,12 @@ def redux(name, image, at, folder, limit, ram, still=1500):
 
 
 def duckstation(name, image, at, folder, limit, ram, others=None, more=()):
-    # (another session's, which may have a row of runs: it is ours when it was free for a minute, or at once when nobody had it)
+    # (another session's, which may have a row of runs: it is ours when it was free for a minute, DUCK_FREE's seconds, or at once when nobody had it)
     others_at = 0
     while (busy := any(subprocess.run(["pgrep", "-x", other], capture_output=True).returncode == 0 for other in ("DuckStation", "duckstation-regtest"))) \
-            or time.time() - others_at < 60:
+            or time.time() - others_at < float(os.environ.get("DUCK_FREE", 60)):
         others_at = time.time() if busy else others_at
-        time.sleep(1)
+        time.sleep(0.2)
     settings = {"Main/EmulationSpeed": 0, "GPU/UseThread": "false", "BIOS/SearchDirectory": EMU.parent / "data/bios", "BIOS/PathNTSCU": "SCPH101.BIN",
                 "BIOS/PatchFastBoot": "true", "BIOS/TTYLogging": "true", "MemoryCards/Card1Type": "None", "MemoryCards/Card2Type": "None", **(others or {})}
     if ram == 8:
@@ -115,6 +142,9 @@ def drawn(name, folder):
     make.build.run([build / "bin/segasonic_ps1_headless", "--ps1-input", disc.SCRIPTS / f"{name}.ssi", "--assets", build / "bin/segasonic.assets",
                     "--ps1-render", build / "ps1pack", "/dev/null", "--ps1-render-hashes", path])
     return {int(frame): int(value, 16) for frame, value, _ in map(str.split, path.read_text().splitlines())}
+
+
+SLOW = 40    # (test_run.hh: slow)
 
 
 def runs(frames):
@@ -151,9 +181,12 @@ def check(name, folder, at, expected=None, fault=None):
     apart = next((frame for frame in range(0, frames, every) if hashes[frame // every] != int(reference[frame].split()[0], 16)), None)
     good = done == 1 and apart is None and frames == wanted and frames > 0
     theirs_same = True
-    events, unheard, spent, longest, *sounds, tails = struct.unpack_from("<1029I", ram, at + 4 * HEAD + 8192 + 32768)
+    events, unheard, spent, longest, *sounds, tails, lost = struct.unpack_from("<1030I", ram, at + 4 * HEAD + 8192 + 32768)
+    seen_late, unfinished, kept = struct.unpack_from("<3I", ram, at + 4 * HEAD + 8192 + 32768 + 4 * 1030)
+    # each: the frame, its lines, its list's, the disc's, the line the pictures turned at, the fields the one before stayed, the GPU still drew, something was shown, the set
+    overs = [struct.unpack_from("<I4H4B", ram, at + 4 * HEAD + 8192 + 32768 + 4 * 1033 + 16 * i) for i in range(min(kept, SLOW))]
     if expected == {}:    # (played as it is: the sound program runs from the timer)
-        heard = f"sound {spent * 8 / 33868800 / (frames / 60) * 100:.1f} % of the CPU, {longest * 8 / 2153:.0f} lines at most"
+        heard = f"sound {spent * 8 / 33868800 / (frames / 60) * 100:.1f} % of the CPU, {longest * 8 / 2153:.0f} lines at most, its timer lost {lost} times"
     else:
         asked, theirs = compare.expected(name)
         wrong = next((i for i in range(min(events // 128, len(theirs), 1024)) if sounds[i] != theirs[i]), None)
@@ -173,7 +206,11 @@ def check(name, folder, at, expected=None, fault=None):
     of = len(lines)
     seen = ""
     if expected == {}:
-        good = good and not missing and not full and (not late or any(part in name for part in SEVERAL))
+        told = sorted(overs, key=lambda row: -row[1])
+        slow = f"seen on the screen {seen_late}, by the GPU {unfinished}" + "".join(
+            f"; {frame} set {where:02X}: {took} lines, {drew} its list, turned at {turn}{f' of field {fields}' if fields > 1 else ''}{', the GPU not done' if busy else ''}"
+            for frame, took, drew, _, turn, fields, busy, _, where in told[:12])
+        good = good and not missing and not full and not lost and spent > 0    # (no sound program: it was not played as it is) and (not late or any(part in name for part in SEVERAL))
     if expected is not None:
         there = [(frame, value) for frame, value in expected.items() if frame % every == 0 and frame // every < 1024 and pictures[frame // every]]
         other = [frame for frame, value in there if pictures[frame // every] != value]
@@ -187,15 +224,20 @@ def check(name, folder, at, expected=None, fault=None):
 
 
 @contextlib.contextmanager
-def patched(folder, address, word):
-    """a word of the program's data another one, for the images made meanwhile"""
+def patched(folder, words):
+    """{an address in the program's data: another word}, for the images made meanwhile. One run at a time: with two, one's image had the other's words"""
     exe = folder / "segasonic.exe"
-    kept, place = exe.read_bytes(), address - 0x80010000 + 0x800
-    exe.write_bytes(kept[:place] + struct.pack("<I", word) + kept[place + 4:])
-    try:
-        yield
-    finally:
-        exe.write_bytes(kept)
+    with open(folder / "patch", "w") as turn:
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        kept = exe.read_bytes()
+        made = bytearray(kept)
+        for address, word in words.items():
+            struct.pack_into("<I", made, address - 0x80010000 + 0x800, word)
+        exe.write_bytes(made)
+        try:
+            yield
+        finally:
+            exe.write_bytes(kept)
 
 
 def show_pause(name, frame, step, folder, at, on):
@@ -207,7 +249,7 @@ def show_pause(name, frame, step, folder, at, on):
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
     names = make.symbols(folder / "segasonic.elf")
-    with patched(folder, names["ps1_test_show"], step), patched(folder, names["ps1_test_pause"], frame):
+    with patched(folder, {names["ps1_test_show"]: step, names["ps1_test_pause"]: frame}):
         image = disc.test(folder, name, True)
     {"redux": redux, "duckstation": duckstation}[on](name, image, at, mine, 3000 + frame * 2, 2)
     render.play(name, [(frame - 1, mine / "host.raw")])
@@ -238,7 +280,7 @@ def show(name, frame, folder, at, on):
     shutil.rmtree(mine, ignore_errors=True)
     mine.mkdir(parents=True)
     names = make.symbols(folder / "segasonic.elf")
-    with patched(folder, names["ps1_test_show"], frame):
+    with patched(folder, {names["ps1_test_show"]: frame}):
         image = disc.test(folder, name, True)
     {"redux": redux, "duckstation": duckstation}[on](name, image, at, mine, 3000 + frame * 2, 2)
     render.play(name, [(frame, mine / "host.raw")])
@@ -294,8 +336,8 @@ def main():
         mine = RUNS / f"{asked.on}-{asked.kind}-{named}"
         shutil.rmtree(mine, ignore_errors=True)
         mine.mkdir(parents=True)
-        with mastering, patched(folder, names_of["ps1_test_paced"], int(asked.paced)), patched(folder, names_of["ps1_test_pause"], 0xFFFFFFFE if asked.pause is None else asked.pause), \
-                patched(folder, names_of["ps1_test_cd"], ord(letter) << 24 | int(nth)):
+        with mastering, patched(folder, {names_of["ps1_test_paced"]: int(asked.paced), names_of["ps1_test_pause"]: 0xFFFFFFFE if asked.pause is None else asked.pause,
+                                         names_of["ps1_test_cd"]: ord(letter) << 24 | int(nth)}):
             image = disc.test(folder, name, asked.pictures or asked.paced or asked.pause is not None, named)    # (the pause draws)
         frames = struct.unpack_from("<I", (disc.SCRIPTS / f"{name}.ssi").read_bytes(), 4)[0] + (20000 if asked.cd else 0)
         since = time.time()

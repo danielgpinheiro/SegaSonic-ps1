@@ -331,30 +331,38 @@ def whole():
     said = duck("tools/ps1/exe/run.py", "--kind", "test-regress-duck", "--on", "duckstation", "--paced", "through_whole_1p")
     line = next((line for line in said.splitlines() if line.startswith("through_whole_1p:")), "")
     expect(line, said[-400:])
+    expect("55840 of 55840 frames, the same" in line and "missing 0, full 0" in line, line[:600])
     return line
 
 
-@reg(74, "the longest script does not end in PCSX-Redux, and is not played at all", "full")
+@reg(74, "the longest script does not end in PCSX-Redux, whose Lua hears 65,500 fields", "full")
+@uses(paced=("through_whole_1p",))
 def the_whole_game_for_one():
-    """(PCSX-Redux's Lua gives up after 65,500 fields: here)"""
-    line = whole()
-    expect("55840 of 55840 frames, the same" in line and "missing 0, full 0" in line, line[:600])
+    good, line, _ = paced("through_whole_1p")
+    expect(good and "55840 of 55840 frames, the same" in line and "missing 0, full 0" in line, line[:600])
 
 
-@reg(42, "more sprites late in the whole game for one than before", "full")
+@reg(74, "nor is it played in DuckStation", "full")
+def the_whole_game_in_duckstation():
+    whole()
+
+
+@reg(42, "sprites late in the whole game for one", "full")
 def late_in_the_whole_game():
     late = number(r"sprites late (\d+)", whole())
-    expect(late <= 90, f"{late} late, 82 is what it was with the test's program")
-    if late:
-        raise Open(f"{late} late in the whole game (48 with the release's program, which has more room)")
+    expect(late == 0, f"{late} late")
 
 
 @reg(59, "more frames over a field in the whole game than before", "full")
 def frames_over_a_field():
-    over = number(r"over a field (\d+)", whole())
-    expect(over <= 95, f"{over} frames over a field, 86 is what it was")
-    if over:
-        raise Open(f"{over} of 55,840 frames over a field, its loads with them")
+    said = whole()
+    over, seen = number(r"over a field (\d+)", said), number(r"seen on the screen (\d+)", said)
+    expect(over <= 70, f"{over} frames over a field, its loads with them; 63 is what it was")
+    expect(seen <= 14, f"{seen} frames over a field with a picture shown, 11 or 12 is what it was")
+    # (run.py names the longest first: such a one would be there)
+    expect("of field 2" not in said, "a picture stays for two fields more")
+    if seen:
+        raise Open(f"{seen} of 55,840 pictures turned while they are shown, no field lost")
 
 
 @once
@@ -370,12 +378,13 @@ def the_stick_is_on_from_the_start():
     expect(rolls[1680] == 0 and rolls[1740] > 0 and rolls[1980] == 0, f"the ball before, with and after the stick: {rolls[1680]}, {rolls[1740]}, {rolls[1980]}")
 
 
-@reg(46, "the music waits oftener than before: psyqo loses an interrupt of its timer", "full")
+@reg(46, "the music waits: the sound's timer is not heard of", "full")
+@uses(paced=("menus", "ice_1p", "stage_11"))
 def the_timers_lost_interrupts():
+    lost = {name: number(r"its timer lost (\d+) times", paced(name)[1]) for name in ("menus", "ice_1p", "stage_11")}
+    expect(not any(lost.values()), f"in PCSX-Redux: {lost}")
     lost = number(r"the timer lost (\d+) times", analog())
-    expect(lost <= 3, f"{lost} times in 9,000 fields, 1 is what it was")
-    if lost:
-        raise Open(f"{lost} times in 9,000 fields: caught, not cured")
+    expect(lost == 0, f"{lost} times in 9,000 fields in DuckStation")
 
 
 # ---- building ----

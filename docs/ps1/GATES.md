@@ -76,8 +76,8 @@ Asked for: what Sonic R and Guitar Hero 3 learned from real drives. Added to wha
 Found on the way: when the drive refused the last Pause of a read, one sector too many was read, behind the buffer. No longer.
 The checks take 13 lines a sector, most of them while the program waits: over whole scripts 0 to 6 frames more are over a field (DuckStation, seven
 scripts of 4,000 to 14,000 frames), and none has a late sprite that had none before. All 105 scripts were played again at the
-console's pace: the state the PC's in each, no sprite missing, the disc's counters 0. The whole game with one player has the same late sprites as before (48 with the release's
-memory, 82 in the test's build, so `make test-disc` counts it as failed), and 92 frames over a field instead of 77.
+console's pace: the state the PC's in each, no sprite missing, the disc's counters 0. The whole game with one player had the same late sprites as before (48 with the release's
+memory, 82 in the test's build), and 92 frames over a field instead of 77. Since then: none late (REG-042), and see REG-059 below.
 The checks' 3.6 KB come from psyqo's heap, 2 KB now instead of 6 (56 bytes are used).
 
 **For you**: only a console shows whether it is right: `HARDWARE.md`, 9 and 11.
@@ -98,7 +98,7 @@ become the first ones.
   as the PC's; 7 come round, 3 end where theirs do.
 - Pause goes on from where it was. In loads no batch was more than 0.1 ms late.
 - 5.8 to 7.1 % of the CPU.
-- An interrupt of the timer is lost once in some 3,000 to 9,000 fields, and the music waits 16 ms then. The SDK's fault, caught by the program.
+- An interrupt of the timer was lost once in some 3,000 to 9,000 fields, and the music waited 16 ms then. Cured since (REG-046, SOUND.md).
 
 **For you**: listen. The PS1's ADPCM and its interpolation are not the arcade's chips.
 
@@ -128,6 +128,9 @@ attract mode): **the state is the PC's on every frame of all 61**. Lines are the
   Many are where a scene or a section begins. The rest are real play: singly, or some of them near one another, mostly at one place of the desert (0A) and in
   the busiest parts of 10 and 09. **60 fps is not held on every frame there.** The two whole games keep the worst of each four frames, so their
   part makes the median and the percentages a little worse than they are, and counts such a four once.
+- **Since then (REG-059)** two slow places are gone: a new level's pages, and the bitmap's place among the sprites. The whole game with one player has 63 frames
+  over a field, loads with them. In 12 of its 55,840 a picture was shown meanwhile: the new one comes in part of the way down, once. None stays a field more; 8 did.
+  The table is from before.
 - RAM is a stage's code and data and what the lists took at most; what is left holds packed sprites, so the RAM is always full (above).
 
 ## Gate 9: players, scenes, extras

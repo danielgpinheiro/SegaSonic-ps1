@@ -60,15 +60,16 @@ def offsets(folder):
 
 
 BITS = {name: bit for bit, name in enumerate("Select L3 R3 Start Up Right Down Left L2 R2 L1 R1 Triangle Circle Cross Square".split())}
-LUA = """local ffi = require('ffi')
+LUA = run.FIELDS + """local ffi = require('ffi')
 PCSX.settings.spu.Mute = true
+PCSX.settings.emulator.Scaler = 10000    -- (percent: as quick as this computer can)
 PCSX.settings.emulator.Mcd1Inserted = %s
 PCSX.settings.emulator.Mcd2Inserted = false
 for port = 1, 2 do PCSX.settings.pads[port].PadType = 'Keyboard' end    -- (a keyboard, which it has none of: else it plays with the Mac's own gamepad)
 local ram = ffi.cast('uint8_t*', PCSX.getMemPtr())
 local events, places, next_one, field = {%s}, {%s}, 1, 0
 local seen = io.open('watch.bin', 'wb')
-listener = PCSX.Events.createEventListener('GPU::Vsync', function()
+eachField(function()
   field = field + 1
   for _, at in ipairs({%s}) do if at == field then PCSX.settings.emulator.Mcd1Inserted = not PCSX.settings.emulator.Mcd1Inserted end end
   for _, at in ipairs({%s}) do if at == field then PCSX.settings.pads[1].Connected = not PCSX.settings.pads[1].Connected end end

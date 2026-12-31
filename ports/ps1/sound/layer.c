@@ -172,7 +172,10 @@ static void run_passes(uint32_t count)
 void sound_batch(void)
 {
 	if (!schedule.started)
+	{
+		sound_counts.batches++;    /* (the timer runs: sound.cpp, soundWatch) */
 		return;
+	}
 	if (!schedule.running)
 	{
 		start_program();
