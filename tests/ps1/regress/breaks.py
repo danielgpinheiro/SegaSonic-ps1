@@ -94,6 +94,7 @@ BREAKS = {
     # pads
     50: Break([("ports/ps1/platform/ball.h", "BALL_START = 24, BALL_RISE = 4", "BALL_START = 12, BALL_RISE = 12")]),
     52: Break([("console/console.c", "#ifdef SEGASONIC_PS1\n#define DEAD_ZONE_AT_FIRST 30", "#ifdef SEGASONIC_PS1\n#define DEAD_ZONE_AT_FIRST 12")]),
+    79: Break([("console/console.c", "	if (game->players[0].object != NULL)\n	{\n		game->players[0].object->health", "	if (false)\n	{\n		game->players[0].object->health")], HOST),
     53: Break([("ports/ps1/game/vitality.c", "const bool plays = console_in_game();", "const bool plays = true;")]),
     # speed
     57: Break([("ports/ps1/common/lz4_block.S", "	sltiu  $at, length, 24\n	beqz   $at, given_long", "	sltiu  $at, length, 30000\n	beqz   $at, given_long"),

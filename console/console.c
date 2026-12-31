@@ -1891,6 +1891,12 @@ static void run_trackball(void)
 	game->players[0].scene_step_seen = 0xFFu;
 	game->players[0].path_request = 0u;
 	game->players[0].path = 0u;
+	/* (nor is anything lost: off the screen he is put back, without the seconds of blinking after a hit, and no CONTINUE comes) */
+	if (game->players[0].object != NULL)
+	{
+		game->players[0].object->health = (int8_t)game->starting_health;    /* (9 at least: a fall takes 8) */
+		game->players[0].invulnerable_timer = 0;    /* (the blink ends with it) */
+	}
 	if (trackball_trying)
 	{
 		if ((actions & (ACTION_BIT(ACTION_BACK) | ACTION_BIT(ACTION_START))) != 0u)

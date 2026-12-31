@@ -626,6 +626,25 @@ def the_guides_rom_set():
         expect("#" not in line.split("  ")[0], f"'{line}' fails in zsh")
 
 
+@reg(79, "OPTIONS > TRACKBALL: Sonic blinks after he has walked off the screen, and the second time CONTINUE comes")
+def nothing_is_lost_in_trackball():
+    import numpy as np
+    need(BIN / "segasonic_ps1_headless", ASSETS, SCRIPTS / "trackball.ssi")
+    with tempfile.TemporaryDirectory() as folder:
+        out = Path(folder) / "rows"
+        tool(BIN / "segasonic_ps1_headless", "--ps1-input", SCRIPTS / "trackball.ssi", "--assets", ASSETS, "--ps1-progress", out, "--video-dir", folder,
+             *(part for frame in range(1410, 1426) for part in ("--video-dump", frame)))
+        rows = np.fromfile(out, np.int32).reshape(-1, 12)
+        pictures = [(Path(folder) / f"frame_{frame}.bmp").read_bytes() for frame in range(1410, 1426)]
+    health = rows[1010:2700, 4]
+    falls = int((np.diff(health) < 0).sum())
+    expect(falls >= 2, f"the script walks Sonic off the screen {falls} times, not twice: the test looks at nothing")
+    expect(not ((health[1:] < 16) & (health[:-1] < 16)).any(), "Sonic loses his vitality in TRACKBALL: CONTINUE comes after the second fall")
+    # (he stands in the middle then: how much of his blue is there. The pictures are bitmaps of 24 bits, 320 across, from the bottom up)
+    blue = [sum(picture[54 + 960 * (223 - y) + 3 * x:][:3] == b"\xd0\0\0" for y in range(85, 130) for x in range(150, 185)) for picture in pictures]
+    expect(min(blue) > 50, f"Sonic blinks after he has come back: {blue.count(0)} of {len(blue)} pictures are without him")
+
+
 # ---- the tests themselves ----
 
 @reg(64, "the reference has the fault it is there to find")

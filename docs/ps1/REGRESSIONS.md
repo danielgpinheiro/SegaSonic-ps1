@@ -22,11 +22,11 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | Data made at build time | 5 | 4 | 1 | 0 | 0 |
 | Sprites from the disc in time | 7 | 6 | 0 | 0 | 1 |
 | Sound | 7 | 7 | 0 | 0 | 0 |
-| Pads, stick, mouse, vibration | 4 | 4 | 0 | 0 | 0 |
+| Pads, stick, mouse, vibration | 5 | 5 | 0 | 0 | 0 |
 | Speed | 6 | 5 | 0 | 1 | 0 |
 | Building it | 5 | 4 | 1 | 0 | 0 |
 | The tests themselves | 12 | 10 | 2 | 0 | 0 |
-| **All** | **78** | **70** | **6** | **1** | **1** |
+| **All** | **79** | **71** | **6** | **1** | **1** |
 
 ## Disc reading and the disc's image
 
@@ -116,6 +116,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | REG-050 | Buttons a little late | the pads were read a field before the logic used them; the cross took 0.2 s to full speed | `22f9df8` `platform/game.cpp`, `platform/ball.h` | user 16:33; CC 16:45-16:52 | user's console test, DS | fixed | high | fast: `the_cross_is_quick`, proven; full: `from_a_press_to_the_picture`, proven; by hand: 6 |
 | REG-051 | The stick did nothing until ANALOG was pressed, and went off after a long load | the program never turned it on; a pad not read for seconds goes back to digital | `946e848` `platform/rumble.cpp` | CC 16:57-17:24 | DS | fixed | high | full: `the_stick_is_on_from_the_start`, proven; by hand: 7 |
 | REG-052 | TRACKBALL's numbers wrong for a DualShock | they were the PC's | `c42bf20` `console/console.c`, `platform/ball.c`, `platform/card.cpp` | user 16:57 | user's console test | fixed | high | fast: `the_sticks_dead_zone`, proven; by hand: 8 |
+| REG-079 | OPTIONS > TRACKBALL: Sonic blinks for 2 s after he has walked off the screen; the second time he dies, and CONTINUE counts down over the settings | the page is the game's own how to play: a fall costs 8 of his vitality and he comes back as after a hit. On the PC too | `console/console.c` (`run_trackball`), the commit of this entry | user, 2026-12-31 | user's test; Mac | fixed | high | fast: `nothing_is_lost_in_trackball`, proven |
 | REG-053 | The second pad shook at the end of the player select | the end of the choice was taken for lost vitality | `1ac8a60` `game/vitality.c` | CC 14:11-14:16 | PX | fixed | high | fast: `a_choice_is_no_hit`, proven; by hand: 9 |
 
 ## Speed
