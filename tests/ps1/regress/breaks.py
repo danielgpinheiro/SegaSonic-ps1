@@ -51,6 +51,7 @@ BREAKS = {
     14: Break([(MAKE, '"-msoft-float", "-mno-llsc"', '"-mhard-float", "-mno-llsc"'), (MAKE, "if floats := FPU.findall(", "if floats := (lambda text: [])(")], EXE),
     15: Break([(LINK, " .ramtext)", ")"), (MAKE, 'sys.exit(f"sections link.ld', 'print(f"sections link.ld')], EXE),
     16: Break([("ports/ps1/game/libc.c", '#pragma GCC optimize ("no-tree-loop-distribute-patterns")', "")], EXE, stops="stack 8001"),
+    78: Break([("src/objects/stage_03.c", "	if (current_object->parent->handler != spiked_roller_update)\n", "")], HOST),
     17: Break([(PACK + "program.py", "while name in used:", "while False:")]),
     40: Break([(RENDER, "#define REGIONS_MOST    512u", "#define REGIONS_MOST    4096u")], EXE),
     61: Break([("tools/ps1/sim/build.py", 'f"-ffile-prefix-map={ROOT}/="', '"-DNO_MAP"')], EXE),

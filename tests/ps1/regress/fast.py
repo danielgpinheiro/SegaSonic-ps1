@@ -178,6 +178,24 @@ def mighty_leaves_the_trap():
     expect("scripts identical" in said, said[-300:])
 
 
+@reg(78, "Trap Tower does not end: its last roller goes over the floor and does not break it")
+def trap_tower_ends():
+    import numpy as np
+    import scripts
+    need(BIN / "segasonic_ps1_headless", ASSETS)
+    with tempfile.TemporaryDirectory() as folder:
+        play, out = Path(folder) / "play.ssi", Path(folder) / "rows"
+        # (a climb quick enough that a vent has left the screen before its fire is over. Not one of the scripts: the disc's sets are made from those)
+        events, frames = scripts.through(ROOT / "tests/ps1/regress/plays/trap_1p.txt")
+        play.write_bytes(scripts.binary_of(events, frames + 1200))
+        tool(BIN / "segasonic_ps1_headless", "--ps1-input", play, "--assets", ASSETS, "--ps1-progress", out)
+        rows = np.fromfile(out, np.int32).reshape(-1, 12)
+    trap = rows[:, 0] == scripts.STAGE_ORDER.index(3)
+    expect((trap & (rows[:, 7] != 0)).any(), "the play does not come to the end of Trap Tower")
+    expect((trap & (rows[:, 8] == 0xFF)).any(), "the player is at the end of Trap Tower and the roller never breaks the floor")
+    expect(rows[-1, 0] > scripts.STAGE_ORDER.index(3), "Trap Tower is not cleared")
+
+
 @reg(13, "the title and the ending read the stage before, which is not in memory any more")
 def the_title_after_a_stage():
     line = logic("death").get("death", "")

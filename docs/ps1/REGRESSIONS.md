@@ -17,7 +17,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | Group | Entries | Fixed | Fixed then returned | Open | Open, accepted |
 |---|---|---|---|---|---|
 | Disc reading and the disc's image | 7 | 7 | 0 | 0 | 0 |
-| Program, memory and what the logic reads | 10 | 10 | 0 | 0 | 0 |
+| Program, memory and what the logic reads | 11 | 11 | 0 | 0 | 0 |
 | Drawing: lists, textures, video memory | 14 | 12 | 2 | 0 | 0 |
 | Data made at build time | 5 | 4 | 1 | 0 | 0 |
 | Sprites from the disc in time | 7 | 6 | 0 | 0 | 1 |
@@ -26,7 +26,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | Speed | 6 | 5 | 0 | 1 | 0 |
 | Building it | 5 | 4 | 1 | 0 | 0 |
 | The tests themselves | 12 | 10 | 2 | 0 | 0 |
-| **All** | **77** | **69** | **6** | **1** | **1** |
+| **All** | **78** | **70** | **6** | **1** | **1** |
 
 ## Disc reading and the disc's image
 
@@ -54,6 +54,7 @@ Written 2026-12-30 at `e702db3`; the tests were made from it the same day. One e
 | REG-015 | Crash at the first start | the linker left the SDK's section `.ramtext` out | `03014a4` `tools/ps1/exe/link.ld` | CC 03:29 | PX | fixed | high | fast: `every_section_is_placed`, proven |
 | REG-016 | Endless loop in `memset` and `memcpy` | the compiler turned the C library's own loops into calls to themselves | `b32e2c7`, `03014a4` (a pragma in the C libraries) | CC 01:56 | simulator | fixed | medium | fast: `the_c_library_does_not_call_itself`, proven |
 | REG-017 | Two tables became one and a pointer was lost | two of the game's tables have the same name (`text_font`) | `b32e2c7` `tools/ps1/pack/program.py` | CC 01:59 | build | fixed | high | fast: `every_table_has_its_name`, proven |
+| REG-078 | Trap Tower does not end: after the climb the roller goes over the floor without breaking it, and the game waits for ever while the sound plays | the fire of a vent outlives its vent when the climb is quick; the vent's object is the last roller's by then, and the fire's end writes 255 into the number of the roller's next event (in the C's `union`; on the board it is a byte that does no harm). On the PC too | `src/objects/stage_03.c` (`fire_vent_burst_animate`), the commit of this entry | user, 2026-12-31, on the disc of `4a502a34`; UPSTREAM_CHANGES | user's test; Mac | fixed | high | fast: `trap_tower_ends`, proven |
 
 ## Drawing: lists, textures, video memory
 

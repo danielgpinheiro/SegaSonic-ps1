@@ -2710,6 +2710,9 @@ void fire_vent_burst_animate(void)
 		queue_sprite_at_depth((uint16_t)(current_object->screen_y + 104u));
 		return;
 	}
-	current_object->parent->fire_vent.burst_state = VENT_BURST_OVER;
+	/* A vent that has left the screen is gone, and its object can be the last roller's by now. The board's write then falls on
+	   its screen_threshold; here it would be its event_number: the roller would not break the floor, and the stage not end. */
+	if (current_object->parent->handler != spiked_roller_update)
+		current_object->parent->fire_vent.burst_state = VENT_BURST_OVER;
 	delete_current_object();
 }
